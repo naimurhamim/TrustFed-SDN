@@ -22,6 +22,12 @@
 
 </div>
 
+<div align="center">
+  <img src="docs/assets/trustfed_workflow_demo.gif" alt="TrustFed-SDN 4-Pillar Workflow Animation: Adaptive DP, 2PC Matrix Beaver Screening, 48-Bit Commit-Reveal SecAgg, and Live OpenFlow 1.3 OVS Mitigation" width="100%">
+  <br>
+  <sub><em>End-to-end 4-pillar round loop: Adaptive R&eacute;nyi DP &rarr; Two-Server 2PC Byzantine Rejection &rarr; 48-Bit Commit-Reveal SecAgg &rarr; Live OpenFlow 1.3 OVS Drop Rule.</em></sub>
+</div>
+
 ---
 
 ## Highlights
