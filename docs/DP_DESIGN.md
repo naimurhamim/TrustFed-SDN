@@ -118,5 +118,85 @@ We audit two distinct regimes:
 
 1. **Utility Degradation at Very Small $\bar{\varepsilon}$ ($\bar{\varepsilon} = 0.5$):** At $\bar{\varepsilon} = 0.5$ ($\delta = 10^{-5}$), `Adaptive DP` assigns $\varepsilon_1 = 0.355$ ($\sigma_1 = 17.5$) to `Finance` on `InSDN`, causing measurable Macro-F1 degradation compared to $\bar{\varepsilon} \ge 2.0$. We report the full $\bar{\varepsilon} \in \{0.5, 1, 2, 4, 8, \infty\}$ curve without hiding low-budget utility loss.
 2. **MIA Near $50\%$ Does Not Prove Formal Privacy by Itself:** An empirical MIA AUC near $0.50$ against loss/margin/gradient-norm attackers demonstrates resistance to standard membership inference, but is a *lower bound* on distinguishability; the formal privacy guarantee rests on the mathematical $(\varepsilon_i, \delta)$ RDP accountant bound.
-3. **Public Pre-Processing Scaler:** In the default global-scaler configuration, feature standardization moments $(\mu, \sigma)$ are computed before DP-SGD training. Strict end-to-end record-level DP in deployment requires either public/synthetic reference statistics or differentially private moment estimation.
+3. **Public Pre-Processing Scaler (`v1.0` Note — Resolved in `v2.0` via `P-02`):** In the `v1.0` default global-scaler configuration, feature standardization moments $(\mu, \sigma)$ were computed before DP-SGD training. In `v2.0` (`trustfed/privacy/dp_scaler.py`), `DPStandardScaler` applies data-independent `signed_log1p` bounding and Gaussian moment estimation whose budget ($\varepsilon_{\text{scaler}} = 0.25$) composes directly in each tenant's `RDPAccountant` (see §7).
+
+---
+
+## 7. `v2.0` End-to-End DP Feature Scaling (`P-02`)
+
+To close the `v1.0` pre-processing privacy gap (`§6.3`), `trustfed/privacy/dp_scaler.py` introduces **`DPStandardScaler`**:
+1. **Data-Independent Bounding:** Raw CICFlowMeter features are transformed via `signed_log1p(x) = sign(x) * log1p(|x|)` and clipped to `[-B_x, +B_x]` with default `B_x = 20.0` so record-level sensitivities are fixed without inspecting raw dataset extrema ($\Delta_n = 1$, $\Delta_{s_1} = B_x \sqrt{d}$, $\Delta_{s_2} = B_x^2 \sqrt{d}$).
+2. **Gaussian Moment Release & Variance Floor:** Each tenant (or `fit_federated_dp` consortium) releases 3 Gaussian-noised sufficient statistics `(n_dp, s1_dp, s2_dp)` calibrated for $\varepsilon_{\text{scaler}} = 0.25$, $\delta = 10^{-5}$ (`q = 1.0, steps = 3`) and enforces a data-independent public variance floor `min_std = 0.5` on `signed_log1p` features to prevent near-zero or noise-perturbed variances from blowing up standardized magnitudes.
+3. **Exact End-to-End RDP Composition:** `RDPAccountant.rdp_curve` composes the 3 scaler Gaussian steps with all subsequent `DPFLClient` DP-SGD steps so `calibrate_noise_multiplier_with_prior` guarantees `eps_scaler + eps_sgd <= eps_i` strictly (zero budget overrun).
+
+### Measured 3-Seed `InSDN` `N=10` `R4` Scaler Comparison (`mean_eps = 4.0`, `delta = 1e-5`, `results/improve/P02/dp_scaler_comparison.json`)
+
+| Scaler Mode | Clean Macro-F1 (%) | Honest FRR (%) | $\varepsilon_{\text{scaler}}$ | End-to-End Mean $\varepsilon$ |
+| :--- | :---: | :---: | :---: | :---: |
+| `non_dp_global` (`v1.0` ref) | `98.54 ± 0.16%` | `0.00%` | `0.000` | `3.9996` |
+| **`federated_dp` (`v2.0` default)** | **`98.83 ± 0.31%`** | **`0.00%`** | **`0.250`** | **`3.9998`** |
+| `local_dp` (per-tenant isolated) | `98.29 ± 0.17%` | `0.22%` | `0.250` | `3.9998` |
+
+---
+
+## 8. `v2.0` High-Utility Full-Data `R4` Configuration & Pareto Frontier (`L-03`)
+
+In `v1.0` E6, stratified cap `max_train_samples = 12,000` discarded `91%` of `InSDN` and `96%` of `ASEADOS-SDN-IoT` training records, forcing large subsampling rates $q_i \approx 0.46\text{--}0.49$ and high DP noise ($\sigma_i \approx 3.4\text{--}3.6$) that limited full-stack `R4` utility to `76.04%` (`InSDN`) and `61.55%` (`ASEADOS-SDN-IoT`). Using the full natural `N=10` tenant cohorts with `B = 1024`, `steps_per_round = 3`, `rounds = 30`, `server_momentum = 0.5` (`FedAvgM`, pure post-processing), end-to-end `DPStandardScaler`, and high-dimensional DP directional floor `min_cosine_to_median = -0.03` ($\approx -6 / \sqrt{d}$ for $d = 43{,}554$) across Two-Server 2PC Gram screening + Commit-Reveal SecAgg (`scripts/verify_step04_dp_privacy.py --part l03`, `results/improve/L03/summary.json`):
+
+### 8.1 5-Seed Full-Stack `v2.0 R4` vs. `v1.0 R4` (`mean_eps = 4.0`, `20%` Malicious Under Attack)
+
+| Dataset & Condition | `v1.0 R4` F1 (%) | **`v2.0 R4` F1 (%)** | Malicious Rejection (%) | Honest FRR (%) | Max $\varepsilon_i$ |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`InSDN` (`clean`)** | `76.04 ± 0.58%` | **`98.94 ± 0.28%`** (`+22.90`) | `—` | **`0.0%`** | `5.7410` |
+| **`InSDN` (`scaling`, `20%`)** | `75.95 ± 0.32%` (w/ 2PC) | **`98.84 ± 0.30%`** | **`100.0%`** | **`0.0%`** | `5.7410` |
+| **`InSDN` (`label_flip`, `20%`)** | `75.95 ± 0.32%` (w/ 2PC) | **`98.84 ± 0.30%`** | **`100.0%`** | **`0.0%`** | `5.7410` |
+| **`ASEADOS-SDN-IoT` (`clean`)** | `61.55 ± 1.18%` | **`85.28 ± 0.56%`** (`+23.73`) | `—` | `4.47%` | `4.4982` |
+| **`ASEADOS-SDN-IoT` (`scaling`, `20%`)** | `62.26 ± 0.56%` | **`85.78 ± 0.46%`** | **`100.0%`** | `3.0%` | `4.4982` |
+
+### 8.2 `InSDN` `N=10` Full-Stack `R4` Utility–Privacy Pareto Curve (`3` Seeds/Point, `results/improve/L03/pareto_r4.{png,pdf}`)
+
+| Target Mean $\bar{\varepsilon}$ | Mean End-to-End $\varepsilon$ | Max $\varepsilon_i$ | Clean Macro-F1 (%) | ROC-AUC (Mean) |
+| :---: | :---: | :---: | :---: | :---: |
+| `0.5` | `0.5000` | `0.7176` | **`97.72 ± 0.30%`** | `0.9942` |
+| `1.0` | `1.0000` | `1.4352` | **`97.95 ± 0.22%`** | `0.9963` |
+| `2.0` | `1.9999` | `2.8703` | **`98.20 ± 0.22%`** | `0.9976` |
+| `4.0` | `3.9998` | `5.7410` | **`98.83 ± 0.31%`** | `0.9990` |
+| `8.0` | `7.9995` | `11.4812` | **`98.99 ± 0.38%`** | `0.9994` |
+| `∞` (DP-SGD off; DP-scaled features) | `—` | `—` | **`99.92 ± 0.00%`** | `1.0000` |
+
+---
+
+## 9. `v2.0` LiRA Shadow-Model MIA, DLG Inversion & Data-Driven Adaptive DP (`P-03`, `P-04`)
+
+### 9.1 Likelihood Ratio Attack (`LiRA`, 16 Shadow Models, High-Memorization 400-Flow Cohort — `trustfed/privacy/lira.py`)
+Evaluated on `200` members / `200` non-members (`25` epochs, `B=64`) using Carlini et al. (2022) paired in/out shadow likelihood ratios (`results/improve/P03/lira_and_inversion.json`):
+
+| Training Regime | Target $\varepsilon$ | Online LiRA AUC | **TPR @ `0.1%` FPR** | **TPR @ `1%` FPR** | Offline LiRA AUC |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `No-DP` (baseline memorization) | `∞` | `0.5506` | `0.50%` | `2.50%` | `0.5227` |
+| `Uniform DP` ($\bar{\varepsilon} = 4.0$) | `4.0` | `0.5647` | **`0.00%`** | **`0.50%`** | `0.5186` |
+| `Adaptive Finance` ($\bar{\varepsilon} = 4.0$) | `2.85` | `0.5588` | **`0.00%`** | **`0.50%`** | `0.5198` |
+| `Adaptive Finance` ($\bar{\varepsilon} = 2.0$) | `1.42` | **`0.4939`** | **`0.00%`** | **`0.50%`** | `0.5215` |
+
+### 9.2 DLG Single-Flow Gradient Inversion (`trustfed/privacy/inversion.py`, `10` InSDN Flows)
+Demonstrates empirically why both DP noise and SecAgg/2PC blinding (`L-01`, `L-02`) are essential (`results/improve/P03/p03_lira_inversion.{png,pdf}`):
+
+| Update Exposure Regime | Reconstructed Feature Cosine Sim. | Reconstruction MSE | Signal-to-Noise Ratio (dB) |
+| :--- | :---: | :---: | :---: |
+| **`plaintext_no_dp`** | **`1.0000 ± 0.0000`** | **`0.0000 ± 0.0001`** | **`+72.51 dB`** |
+| `dp_sigma_1.25` ($C=1.0$) | `0.1041 ± 0.1850` | `15.7242 ± 4.7257` | `-19.32 dB` |
+| `dp_sigma_2.5` ($C=1.0$) | `0.0578 ± 0.3006` | `16.3765 ± 7.0987` | `-19.29 dB` |
+| `dp_sigma_5.0` ($C=1.0$) | `-0.0076 ± 0.2476` | `17.5880 ± 6.4725` | `-19.58 dB` |
+| **`secagg_masked`** | **`-0.0269 ± 0.1767`** | **`18.0309 ± 5.9766`** | **`-19.85 dB`** |
+
+### 9.3 Data-Driven `Adaptive` vs. `Uniform` DP Regime Study (`10` Seeds, `results/improve/P04/adaptive_vs_uniform_regime.json`)
+Replacing fixed domain lookup weights with `compute_data_driven_sensitivity_scores` (`1/sqrt(n_i)`, `rare_share`, `1 - H(p_i)/log(C_present)`) across `10` paired seeds on `InSDN` `natural_n3`:
+
+| Mean $\bar{\varepsilon}$ | Adaptive F1 (%) | Uniform F1 (%) | Wilcoxon $p$ (F1, wins) | `t1` $\varepsilon$ (Adap vs Unif) | `t1` MIA AUC (Adap vs Unif) | Wilcoxon $p$ (MIA) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `1.0` | `76.34%` | `76.24%` | `0.0840` (`6/10`) | **`0.603` vs `1.000`** | `50.55%` vs `50.57%` | `0.1602` |
+| **`2.0`** | **`87.20%`** | `85.19%` | **`0.0020`** (`10/10`) | **`1.206` vs `2.000`** | `50.97%` vs `51.06%` | `0.3750` |
+| **`4.0`** | **`97.39%`** | `96.89%` | **`0.0195`** (`9/10`) | **`2.412` vs `4.000`** | `51.48%` vs `51.81%` | `0.5566` |
+
+**Honest Interpretation:** With data-driven sensitivity scoring (`P-04`), `Adaptive DP` yields a statistically significant global utility gain (`+2.01%`, `p = 0.0020` at $\bar{\varepsilon}=2.0$ and `+0.50%`, `p = 0.0195` at $\bar{\varepsilon}=4.0$) while strictly reducing the vulnerable rare-cohort formal budget $\varepsilon_1$ by `39.7%`; however, empirical local loss-threshold MIA AUC differences between `Adaptive` and `Uniform` remain small and statistically non-significant (`p >= 0.1602`) because compact DP-trained GRUs already generalize well near the `50%` guessing baseline.
 

@@ -35,7 +35,11 @@ from trustfed.fl.client import FLClient
 from trustfed.models.base import BaseFlowClassifier, reshape_tabular_to_sequence
 from trustfed.models.gru import GRUClassifier
 from trustfed.models.trainer import set_all_seeds
-from trustfed.privacy.accountant import RDPAccountant, calibrate_noise_multiplier
+from trustfed.privacy.accountant import (
+    RDPAccountant,
+    calibrate_noise_multiplier,
+    calibrate_noise_multiplier_with_prior,
+)
 
 if TYPE_CHECKING:
     from trustfed.attacks.base import PoisoningAttack
@@ -50,6 +54,7 @@ class DPConfig:
     max_grad_norm: float = 1.0
     expected_batch_size: int = 128
     noise_multiplier: float | None = None  # calibrated if None
+    steps_per_round: int | None = None  # overrides steps_per_epoch * local_epochs when set
 
     def sample_rate(self, num_samples: int) -> float:
         """Poisson sampling rate `q = expected_batch_size / n` (capped at 1)."""
@@ -61,8 +66,16 @@ def steps_per_epoch(sample_rate: float) -> int:
     return max(1, int(math.ceil(1.0 / max(sample_rate, 1e-12))))
 
 
-def total_dp_steps(sample_rate: float, rounds: int, local_epochs: int) -> int:
+def total_dp_steps(
+    sample_rate: float,
+    rounds: int,
+    local_epochs: int,
+    *,
+    steps_per_round: int | None = None,
+) -> int:
     """Total DP-SGD steps a tenant performs across all FL rounds."""
+    if steps_per_round is not None:
+        return int(rounds) * max(1, int(steps_per_round))
     return int(rounds) * int(local_epochs) * steps_per_epoch(sample_rate)
 
 
@@ -71,10 +84,16 @@ def calibrate_tenant_noise(
     num_samples: int,
     rounds: int,
     local_epochs: int,
+    *,
+    prior_rdp: np.ndarray | None = None,
 ) -> float:
-    """Noise multiplier that spends exactly (at most) `cfg.target_epsilon` over training."""
+    """Noise multiplier that spends at most `cfg.target_epsilon` (including `prior_rdp`)."""
     q = cfg.sample_rate(num_samples)
-    steps = total_dp_steps(q, rounds, local_epochs)
+    steps = total_dp_steps(q, rounds, local_epochs, steps_per_round=cfg.steps_per_round)
+    if prior_rdp is not None:
+        return calibrate_noise_multiplier_with_prior(
+            cfg.target_epsilon, q, steps, cfg.delta, prior_rdp=prior_rdp
+        )
     return calibrate_noise_multiplier(cfg.target_epsilon, q, steps, cfg.delta)
 
 
@@ -210,6 +229,7 @@ class DPFLClient(FLClient):
         device: torch.device | None = None,
         use_class_weights: bool = False,
         attack: PoisoningAttack | None = None,
+        initial_accountant: RDPAccountant | None = None,
     ) -> None:
         super().__init__(
             client_id,
@@ -226,21 +246,26 @@ class DPFLClient(FLClient):
         self.dp_config = dp_config
         self.sample_rate = dp_config.sample_rate(self.num_samples)
         self.steps_per_epoch = steps_per_epoch(self.sample_rate)
+        self.accountant = (
+            initial_accountant.copy() if initial_accountant is not None else RDPAccountant()
+        )
+        prior_rdp = self.accountant.rdp_curve if self.accountant.steps > 0 else None
         if dp_config.noise_multiplier is None:
             self.noise_multiplier = calibrate_tenant_noise(
-                dp_config, self.num_samples, rounds, local_epochs
+                dp_config, self.num_samples, rounds, local_epochs, prior_rdp=prior_rdp
             )
         else:
             self.noise_multiplier = float(dp_config.noise_multiplier)
-        self.accountant = RDPAccountant()
-        self.planned_steps = total_dp_steps(self.sample_rate, rounds, local_epochs)
+        self.planned_steps = total_dp_steps(
+            self.sample_rate, rounds, local_epochs, steps_per_round=dp_config.steps_per_round
+        )
 
     @property
     def epsilon_spent(self) -> float:
         """Cumulative epsilon spent so far (at `dp_config.delta`)."""
         return self.accountant.get_epsilon(self.dp_config.delta)
 
-    def local_train(
+    def _run_dp_sgd_round(
         self,
         global_flat_params: torch.Tensor,
         *,
@@ -250,17 +275,34 @@ class DPFLClient(FLClient):
         lr: float = 1e-3,
         weight_decay: float = 1e-4,
         seed: int = 0,
+        optimizer_kind: str = "adam",
+        post_noise_grad_hook: Any | None = None,
+        clip_grad_norm_after_hook: float | None = None,
+        presync_fn: Any | None = None,
+        extra_meta: dict[str, Any] | None = None,
     ) -> ClientUpdate:
-        """Run `local_epochs` of DP-SGD (Adam on privatized gradients) from the global model."""
+        """Shared Poisson-sampled DP-SGD loop reusable across FedAvg/FedProx/SCAFFOLD/FedBN."""
         _ = batch_size  # expected batch size comes from dp_config (Poisson sampling)
         round_seed = int(seed) * 100003 + int(round_idx) * 1009 + int(self.client_index)
         set_all_seeds(round_seed)
 
         self.model.set_flat_params(global_flat_params)
+        if presync_fn is not None:
+            presync_fn(self.model)
         self.model.train()
-        optimizer = torch.optim.Adam(
-            self.model.parameters(), lr=float(lr), weight_decay=float(weight_decay)
-        )
+
+        opt_k = optimizer_kind.strip().lower()
+        if opt_k == "adam":
+            optimizer: torch.optim.Optimizer = torch.optim.Adam(
+                self.model.parameters(), lr=float(lr), weight_decay=float(weight_decay)
+            )
+        elif opt_k == "sgd":
+            optimizer = torch.optim.SGD(
+                self.model.parameters(), lr=float(lr), weight_decay=float(weight_decay)
+            )
+        else:
+            raise ValueError(f"Unsupported optimizer_kind '{optimizer_kind}'.")
+
         gen_sample = torch.Generator(device="cpu")
         gen_sample.manual_seed(round_seed)
         gen_noise = torch.Generator(device="cpu")
@@ -278,7 +320,11 @@ class DPFLClient(FLClient):
         total_loss = 0.0
         loss_batches = 0
         clipped_frac_sum = 0.0
-        n_steps = max(1, int(local_epochs)) * self.steps_per_epoch
+        n_steps = (
+            max(1, int(cfg.steps_per_round))
+            if cfg.steps_per_round is not None
+            else max(1, int(local_epochs)) * self.steps_per_epoch
+        )
         for _step in range(n_steps):
             mask = torch.rand(self.num_samples, generator=gen_sample) < q
             idx = torch.nonzero(mask, as_tuple=False).squeeze(1).to(self.device)
@@ -305,6 +351,12 @@ class DPFLClient(FLClient):
             optimizer.zero_grad(set_to_none=True)
             for n, p in named:
                 p.grad = noisy[n] / float(expected_b)
+            if post_noise_grad_hook is not None:
+                post_noise_grad_hook(named)
+            if clip_grad_norm_after_hook is not None and clip_grad_norm_after_hook > 0.0:
+                torch.nn.utils.clip_grad_norm_(
+                    [p for _, p in named], max_norm=float(clip_grad_norm_after_hook)
+                )
             optimizer.step()
             self.accountant.step(q, self.noise_multiplier)
 
@@ -327,10 +379,13 @@ class DPFLClient(FLClient):
             "epsilon_spent": float(self.epsilon_spent),
             "delta": float(cfg.delta),
             "dp_steps_total": int(self.accountant.steps),
+            "dp_steps_round": int(n_steps),
             "clipped_fraction": float(clipped_frac_sum / max(1, n_steps)),
             "is_malicious": self.is_malicious,
             "attack": self.attack.name if self.attack is not None else "none",
         }
+        if extra_meta:
+            meta.update(extra_meta)
         update = ClientUpdate(
             client_id=self.client_id,
             flat_params=new_flat,
@@ -347,3 +402,25 @@ class DPFLClient(FLClient):
                 global_flat_params, update, round_idx=int(round_idx), seed=round_seed
             )
         return update
+
+    def local_train(
+        self,
+        global_flat_params: torch.Tensor,
+        *,
+        round_idx: int,
+        local_epochs: int = 3,
+        batch_size: int = 128,
+        lr: float = 1e-3,
+        weight_decay: float = 1e-4,
+        seed: int = 0,
+    ) -> ClientUpdate:
+        """Run `local_epochs` of DP-SGD (Adam on privatized gradients) from the global model."""
+        return self._run_dp_sgd_round(
+            global_flat_params,
+            round_idx=round_idx,
+            local_epochs=local_epochs,
+            batch_size=batch_size,
+            lr=lr,
+            weight_decay=weight_decay,
+            seed=seed,
+        )

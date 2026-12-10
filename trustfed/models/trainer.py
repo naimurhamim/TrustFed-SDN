@@ -12,6 +12,7 @@ import torch.nn as nn
 
 from trustfed.metrics.classification import compute_detection_metrics
 from trustfed.models.base import BaseFlowClassifier, SequenceMode
+from trustfed.models.cnn1d import CNN1DClassifier
 from trustfed.models.dnn import DNNClassifier
 from trustfed.models.gru import GRUClassifier
 from trustfed.models.lstm import LSTMClassifier
@@ -43,8 +44,9 @@ def build_model(
     dropout: float = 0.2,
     seq_mode: SequenceMode = "feature_chunks",
     num_chunks: int = 4,
+    norm_type: str = "layernorm",
 ) -> BaseFlowClassifier:
-    """Instantiate a unified TrustFed-SDN classifier (`dnn`, `gru`, or `lstm`)."""
+    """Instantiate a unified TrustFed-SDN classifier (`dnn`, `gru`, `lstm`, or `cnn1d`)."""
     mtype = model_type.strip().lower()
     if mtype == "dnn":
         return DNNClassifier(
@@ -63,6 +65,7 @@ def build_model(
             dropout=dropout,
             seq_mode=seq_mode,
             num_chunks=num_chunks,
+            norm_type=norm_type,  # type: ignore[arg-type]
         )
     if mtype == "lstm":
         return LSTMClassifier(
@@ -74,7 +77,19 @@ def build_model(
             seq_mode=seq_mode,
             num_chunks=num_chunks,
         )
-    raise ValueError(f"Unknown model_type '{model_type}'. Expected 'dnn', 'gru', or 'lstm'.")
+    if mtype in ("cnn1d", "1d_cnn", "cnn"):
+        return CNN1DClassifier(
+            input_dim=input_dim,
+            num_classes=num_classes,
+            hidden_dim=hidden_dim,
+            num_layers=num_layers,
+            dropout=dropout,
+            seq_mode=seq_mode,
+            num_chunks=num_chunks,
+        )
+    raise ValueError(
+        f"Unknown model_type '{model_type}'. Expected 'dnn', 'gru', 'lstm', or 'cnn1d'."
+    )
 
 
 @torch.no_grad()
@@ -200,6 +215,8 @@ def train_pytorch_model(
         torch.cuda.synchronize(device)
     t0 = time.perf_counter()
 
+    has_batchnorm = any(isinstance(m, (nn.BatchNorm1d, nn.BatchNorm2d)) for m in model.modules())
+
     for epoch in range(1, epochs + 1):
         model.train()
         perm = torch.randperm(n_train, generator=gen).to(device)
@@ -208,6 +225,8 @@ def train_pytorch_model(
 
         for start in range(0, n_train, batch_size):
             idx = perm[start : start + batch_size]
+            if has_batchnorm and idx.numel() == 1 and n_train > 1:
+                continue
             xb = X_tr[idx]
             yb = y_tr[idx]
 

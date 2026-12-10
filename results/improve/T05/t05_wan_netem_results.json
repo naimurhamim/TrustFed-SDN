@@ -1,0 +1,82 @@
+{
+  "timestamp_utc": "2026-12-10T05:24:43.053011+00:00",
+  "wire_footprint_bytes": {
+    "model_download_per_tenant": 37500,
+    "share_a_upload_per_tenant": 154000,
+    "masked_b_upload_per_tenant": 154200,
+    "proof_download_per_tenant": 46000,
+    "total_per_round_3_tenants": 1175100
+  },
+  "profiles": [
+    {
+      "profile": "LAN_0ms_0pct",
+      "rtt_ms": 0.0,
+      "packet_loss_pct": 0.0,
+      "bandwidth": "1000mbit",
+      "rounds": 5,
+      "wan_rpc_ms_mean": 596.32,
+      "wan_rpc_ms_std": 71.06,
+      "wan_rpc_ms_p95": 692.39,
+      "total_retries": 0,
+      "abort_count": 0,
+      "abort_rate_pct": 0.0,
+      "retry_rate_per_round": 0.0
+    },
+    {
+      "profile": "Metro_20ms_0.5pct",
+      "rtt_ms": 20.0,
+      "packet_loss_pct": 0.5,
+      "bandwidth": "100mbit",
+      "rounds": 5,
+      "wan_rpc_ms_mean": 987.0,
+      "wan_rpc_ms_std": 22.25,
+      "wan_rpc_ms_p95": 1014.23,
+      "total_retries": 0,
+      "abort_count": 0,
+      "abort_rate_pct": 0.0,
+      "retry_rate_per_round": 0.0
+    },
+    {
+      "profile": "WAN_80ms_1pct",
+      "rtt_ms": 80.0,
+      "packet_loss_pct": 1.0,
+      "bandwidth": "50mbit",
+      "rounds": 5,
+      "wan_rpc_ms_mean": 3674.87,
+      "wan_rpc_ms_std": 406.65,
+      "wan_rpc_ms_p95": 4142.05,
+      "total_retries": 0,
+      "abort_count": 0,
+      "abort_rate_pct": 0.0,
+      "retry_rate_per_round": 0.0
+    },
+    {
+      "profile": "Lossy_WAN_200ms_3pct",
+      "rtt_ms": 200.0,
+      "packet_loss_pct": 3.0,
+      "bandwidth": "10mbit",
+      "rounds": 5,
+      "wan_rpc_ms_mean": 9755.4,
+      "wan_rpc_ms_std": 1376.85,
+      "wan_rpc_ms_p95": 11454.24,
+      "total_retries": 0,
+      "abort_count": 0,
+      "abort_rate_pct": 0.0,
+      "retry_rate_per_round": 0.0
+    },
+    {
+      "profile": "Extreme_WAN_200ms_5pct",
+      "rtt_ms": 200.0,
+      "packet_loss_pct": 5.0,
+      "bandwidth": "10mbit",
+      "rounds": 5,
+      "wan_rpc_ms_mean": 12010.27,
+      "wan_rpc_ms_std": 1408.82,
+      "wan_rpc_ms_p95": 13309.34,
+      "total_retries": 0,
+      "abort_count": 0,
+      "abort_rate_pct": 0.0,
+      "retry_rate_per_round": 0.0
+    }
+  ]
+}

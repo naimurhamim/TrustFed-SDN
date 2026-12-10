@@ -22,6 +22,15 @@ from testbed.topology.multi_tenant_topo import (
 )
 from testbed.traffic.attack_traffic import run_attack_traffic
 from testbed.traffic.safety_guard import SafetyGuardError, validate_testbed_target
+from trustfed.models import (
+    CoralDomainAligner,
+    TemperatureCalibrator,
+    build_model,
+    compute_ece,
+    compute_live_roc_curve,
+    fit_temperature_and_threshold,
+    wilson_ci,
+)
 
 
 def _build_eth_ipv4_tcp_frame(
@@ -250,3 +259,119 @@ def test_hybrid_flow_extractor_matches_step01_features(tmp_path: Path) -> None:
     of_summary = parse_openflow_stats_jsonl(jsonl_file)
     assert of_summary["max_active_flows"] == 2
     assert of_summary["max_port_rx_bytes"] == 2048
+
+
+def test_temperature_calibration_and_interior_threshold() -> None:
+    """Verify TemperatureCalibrator lowers ECE, finds interior threshold, and computes ROC."""
+    import numpy as np
+    import torch
+
+    rng = np.random.default_rng(7)
+    y_cal = np.array([0] * 120 + [1] * 120, dtype=np.int64)
+    # Construct severely overconfident logits mimicking zero-shot domain shift
+    logits = np.zeros((len(y_cal), 2), dtype=np.float64)
+    margins = np.where(y_cal == 1, 5.5, 2.6) + rng.normal(0.0, 0.7, size=len(y_cal))
+    logits[:, 1] = margins
+    raw_exps = np.exp(logits - np.max(logits, axis=1, keepdims=True))
+    raw_probs = (raw_exps / np.sum(raw_exps, axis=1, keepdims=True))[:, 1]
+    ece_raw = compute_ece(raw_probs, y_cal)
+
+    cal = TemperatureCalibrator().fit(logits, y_cal)
+    cal_probs = cal.predict_proba(logits)
+    ece_cal = compute_ece(cal_probs, y_cal)
+    assert cal.temperature != 1.0
+    assert ece_cal < ece_raw
+
+    roc = compute_live_roc_curve(y_cal, cal_probs)
+    assert roc["roc_auc"] > 0.90
+    assert len(roc["operating_points"]) == 5
+
+    model = build_model("gru", input_dim=12, num_classes=2, hidden_dim=16, num_layers=1)
+    y_syn = np.array([0] * 60 + [1] * 60, dtype=np.int64)
+    X_syn = rng.normal(0.0, 1.0, size=(120, 12)).astype(np.float32)
+    X_syn[y_syn == 1] += 1.4
+    opt = torch.optim.Adam(model.parameters(), lr=5e-2)
+    loss_fn = torch.nn.CrossEntropyLoss()
+    model.train()
+    xb = torch.from_numpy(X_syn)
+    yb = torch.from_numpy(y_syn)
+    for _ in range(15):
+        opt.zero_grad()
+        loss = loss_fn(model(xb), yb)
+        loss.backward()
+        opt.step()
+    cal_res = fit_temperature_and_threshold(model, X_syn, y_syn, max_fpr=0.05)
+    assert 0.05 < cal_res.threshold < 0.999
+    assert cal_res.threshold_interior is True
+
+
+def test_coral_domain_aligner_unsupervised_disjoint() -> None:
+    """Verify CoralDomainAligner closes target mean/covariance shift without labels."""
+    import numpy as np
+
+    rng = np.random.default_rng(19)
+    X_src = rng.normal(0.0, 1.0, size=(300, 8)).astype(np.float32)
+    X_tgt_cal = (rng.normal(0.0, 1.0, size=(150, 8)) * 4.5 + 12.0).astype(np.float32)
+    X_tgt_eval = (rng.normal(0.0, 1.0, size=(150, 8)) * 4.5 + 12.0).astype(np.float32)
+
+    aligner = CoralDomainAligner(reg=0.1).fit(X_src, X_tgt_cal)
+    X_aligned = aligner.transform_target(X_tgt_eval)
+    assert X_aligned.shape == X_tgt_eval.shape
+    assert np.isfinite(X_aligned).all()
+    assert np.mean(np.abs(np.mean(X_aligned, axis=0) - np.mean(X_src, axis=0))) < 0.6
+
+
+def test_numpy_gru_matches_pytorch_gru(tmp_path: Path) -> None:
+    """Verify zero-PyTorch NumpyGRUClassifier matches PyTorch GRU within 1e-4."""
+    import numpy as np
+    import torch
+
+    from testbed.ryu_apps.numpy_inference import NumpyGRUClassifier, export_gru_to_npz
+
+    torch.manual_seed(11)
+    model = build_model(
+        "gru",
+        input_dim=19,
+        num_classes=2,
+        hidden_dim=32,
+        num_layers=2,
+        dropout=0.0,
+        seq_mode="feature_chunks",
+        num_chunks=4,
+    )
+    model.eval()
+    rng = np.random.default_rng(11)
+    scaler_mean = rng.normal(0.0, 2.0, size=19)
+    scaler_scale = rng.uniform(0.5, 5.0, size=19)
+    npz_path = tmp_path / "gru_export.npz"
+    export_gru_to_npz(
+        model,
+        npz_path,
+        feature_names=[f"f{i}" for i in range(19)],
+        scaler_mean=scaler_mean,
+        scaler_scale=scaler_scale,
+        temperature=1.75,
+        threshold=0.62,
+    )
+
+    np_clf = NumpyGRUClassifier.from_npz(npz_path)
+    X_raw = rng.normal(1.0, 3.0, size=(16, 19)).astype(np.float64)
+    X_scaled = ((X_raw - scaler_mean) / scaler_scale).astype(np.float32)
+    with torch.no_grad():
+        pt_probs = torch.softmax(model(torch.from_numpy(X_scaled)) / 1.75, dim=-1)[:, 1].numpy()
+    np_probs = np_clf.predict_proba(X_raw, apply_scaler=True)
+    assert np.allclose(np_probs, pt_probs, atol=1e-4)
+    pred, prob, infer_ms = np_clf.classify_flow(X_raw[0], apply_scaler=True)
+    assert pred in (0, 1)
+    assert 0.0 <= prob <= 1.0
+    assert infer_ms >= 0.0
+
+
+def test_wilson_ci_bounds() -> None:
+    """Verify exact Wilson 95% CI behavior for 6/6 vs 30/30 episodes."""
+    lo_6, hi_6 = wilson_ci(6, 6)
+    lo_30, hi_30 = wilson_ci(30, 30)
+    assert hi_6 == pytest.approx(1.0)
+    assert hi_30 == pytest.approx(1.0)
+    assert 0.55 < lo_6 < 0.70
+    assert lo_30 >= 0.88

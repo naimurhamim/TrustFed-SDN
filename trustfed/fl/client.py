@@ -15,6 +15,7 @@ from trustfed.models.trainer import evaluate_pytorch_model, get_default_device, 
 
 if TYPE_CHECKING:
     from trustfed.attacks.base import PoisoningAttack
+    from trustfed.verify.protocol import TenantCryptoAgent
 
 
 class FLClient:
@@ -74,6 +75,7 @@ class FLClient:
         self.y_val = y_val
         self.X_test = X_test
         self.y_test = y_test
+        self._crypto_agent: TenantCryptoAgent | None = None
 
         self._class_weights: torch.Tensor | None = None
         if use_class_weights:
@@ -132,6 +134,9 @@ class FLClient:
         total_loss_tensor = torch.zeros((), dtype=torch.float64, device=self.device)
         total_batches = 0
         eff_batch_size = max(1, int(batch_size))
+        has_batchnorm = any(
+            isinstance(m, (nn.BatchNorm1d, nn.BatchNorm2d)) for m in self.model.modules()
+        )
 
         for _epoch in range(max(1, int(local_epochs))):
             perm = torch.randperm(self._num_samples, generator=gen).to(self.device)
@@ -140,6 +145,8 @@ class FLClient:
             for start in range(0, self._num_samples, eff_batch_size):
                 xb = X_shuf[start : start + eff_batch_size]
                 yb = y_shuf[start : start + eff_batch_size]
+                if has_batchnorm and xb.shape[0] == 1 and self._num_samples > 1:
+                    continue
 
                 optimizer.zero_grad(set_to_none=True)
                 logits = self.model(xb)
@@ -191,6 +198,21 @@ class FLClient:
                 seed=round_seed,
             )
         return honest_update
+
+    def get_crypto_agent(
+        self,
+        *,
+        insecure_deterministic_seed: int | None = None,
+    ) -> TenantCryptoAgent:
+        """Return (and lazily initialize) this tenant's local OS-random crypto agent."""
+        if self._crypto_agent is None:
+            from trustfed.verify.protocol import TenantCryptoAgent
+
+            self._crypto_agent = TenantCryptoAgent.create_local(
+                self.client_id,
+                insecure_deterministic_seed=insecure_deterministic_seed,
+            )
+        return self._crypto_agent
 
     def evaluate_local_test(
         self,

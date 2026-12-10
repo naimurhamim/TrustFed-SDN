@@ -135,6 +135,107 @@ def compute_sensitivity_scores(
     return result
 
 
+def compute_data_driven_sensitivity_scores(
+    tenant_labels: Mapping[str, np.ndarray],
+    *,
+    num_classes: int,
+    benign_class: int = 0,
+    rare_threshold: float = 0.05,
+    empirical_risk: Mapping[str, float] | None = None,
+    weights: tuple[float, float, float] = (0.40, 0.35, 0.25),
+) -> dict[str, TenantSensitivity]:
+    """Derive tenant sensitivity purely from measurable local data/risk (no domain lookup).
+
+    Combines three objective risk signals (all min-max normalized across tenants):
+      1. `size_risk = 1 / sqrt(n_i)`: smaller sample cohorts experience larger per-step
+         subsampling rates and stronger single-record memorization pressure.
+      2. `rare_share`: fraction of the tenant's attack flows belonging to globally rare classes.
+      3. Empirical holdout MIA vulnerability (if `empirical_risk` provided) or normalized
+         Shannon entropy imbalance `1 - H(p_i) / log(C_present)`.
+    """
+    if not tenant_labels:
+        raise ValueError("tenant_labels cannot be empty.")
+    if len(weights) != 3 or abs(sum(weights) - 1.0) > 1e-6 or any(w < 0.0 for w in weights):
+        raise ValueError(f"weights must be 3 non-negative floats summing to 1.0, got {weights}.")
+
+    names = list(tenant_labels.keys())
+    counts = {
+        n: np.bincount(np.asarray(tenant_labels[n], dtype=np.int64), minlength=num_classes)[
+            :num_classes
+        ].astype(np.float64)
+        for n in names
+    }
+    global_counts = np.sum(np.stack([counts[n] for n in names], axis=0), axis=0)
+    attack_mask = np.ones(num_classes, dtype=bool)
+    attack_mask[benign_class] = False
+    total_attack = float(np.sum(global_counts[attack_mask]))
+    attack_share = (
+        np.where(attack_mask, global_counts / total_attack, 0.0)
+        if total_attack > 0
+        else np.zeros(num_classes, dtype=np.float64)
+    )
+    rare_mask = attack_mask & (global_counts > 0) & (attack_share < float(rare_threshold))
+
+    size_raw: dict[str, float] = {}
+    rare_raw: dict[str, float] = {}
+    third_raw: dict[str, float] = {}
+
+    for n in names:
+        c = counts[n]
+        n_total = max(1.0, float(np.sum(c)))
+        size_raw[n] = 1.0 / float(np.sqrt(n_total))
+
+        n_attack = float(np.sum(c[attack_mask]))
+        rare_raw[n] = float(np.sum(c[rare_mask]) / n_attack) if n_attack > 0 else 0.0
+
+        if empirical_risk is not None and n in empirical_risk:
+            third_raw[n] = float(empirical_risk[n])
+        else:
+            present = c[c > 0]
+            if len(present) > 1:
+                probs = present / float(np.sum(present))
+                entropy = -float(np.sum(probs * np.log(probs)))
+                norm_ent = entropy / float(np.log(len(present)))
+                third_raw[n] = max(0.0, min(1.0, 1.0 - norm_ent))
+            else:
+                third_raw[n] = 1.0
+
+    def _minmax(vals: Mapping[str, float]) -> dict[str, float]:
+        arr = np.asarray([vals[k] for k in names], dtype=np.float64)
+        span = float(arr.max() - arr.min())
+        if span <= 1e-12:
+            return {k: 0.5 for k in names}
+        return {k: float((vals[k] - float(arr.min())) / span) for k in names}
+
+    sz_n = _minmax(size_raw)
+    rr_n = _minmax(rare_raw)
+    th_n = _minmax(third_raw)
+
+    w_sz, w_rr, w_th = (float(weights[0]), float(weights[1]), float(weights[2]))
+    raw_combined = {n: w_sz * sz_n[n] + w_rr * rr_n[n] + w_th * th_n[n] for n in names}
+    comb_norm = _minmax(raw_combined)
+
+    result: dict[str, TenantSensitivity] = {}
+    for n in names:
+        data_score = 0.5 + 0.5 * comb_norm[n]
+        result[n] = TenantSensitivity(
+            tenant=n,
+            domain_profile=0.0,
+            rare_share=rare_raw[n],
+            imbalance=third_raw[n],
+            raw_data_value=raw_combined[n],
+            data_score=float(data_score),
+            score=float(data_score),
+            extra={
+                "data_driven": 1.0,
+                "size_risk": size_raw[n],
+                "rare_norm": rr_n[n],
+                "third_risk": third_raw[n],
+            },
+        )
+    return result
+
+
 def allocate_budgets(
     scores: Mapping[str, float],
     epsilon_total: float,

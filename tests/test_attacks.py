@@ -6,14 +6,21 @@ import numpy as np
 import torch
 
 from trustfed.attacks import (
+    ALIEAttack,
     BackdoorAttack,
+    DBAAttack,
+    IPMAttack,
     LabelFlipAttack,
+    MinMaxAttack,
+    MinSumAttack,
+    NormBoundedReplacementAttack,
+    SybilAttack,
     UpdateScalingAttack,
     apply_backdoor_trigger,
     build_attack,
     compute_backdoor_asr,
 )
-from trustfed.fl import ClientUpdate, serialize_tensor_payload
+from trustfed.fl import ClientUpdate, FLClient, FLServer, serialize_tensor_payload
 from trustfed.models import build_model
 
 
@@ -114,3 +121,110 @@ def test_update_scaling_and_sign_flip() -> None:
     res_pos = atk_pos.poison_update(g, upd, round_idx=2, seed=0)
     assert torch.allclose(res_pos.flat_delta, 8.0 * d)
     assert torch.allclose(res_pos.flat_params, g + 8.0 * d)
+
+
+def test_adaptive_coordinated_attacks_craft_valid_updates() -> None:
+    """Verify ALIE, IPM, MinMax, MinSum, DBA, NormBounded, and Sybil crafting constraints."""
+    g = torch.zeros(32, dtype=torch.float32)
+    gen = torch.Generator(device="cpu").manual_seed(99)
+    base_d = torch.ones(32, dtype=torch.float32) * 0.25
+    honest_updates: list[ClientUpdate] = []
+    for i in range(6):
+        d = base_d + 0.08 * torch.randn(32, generator=gen, dtype=torch.float32)
+        honest_updates.append(
+            ClientUpdate(
+                client_id=f"hon_{i}",
+                flat_params=g + d,
+                flat_delta=d,
+                num_samples=200,
+                train_loss=0.2,
+                local_train_time_sec=0.01,
+                upload_bytes=128,
+                round_idx=1,
+            )
+        )
+    mal_seed = [
+        _make_dummy_update(g, -base_d),
+        _make_dummy_update(g, -1.2 * base_d),
+    ]
+    h_stack = torch.stack([u.flat_delta.to(torch.float64) for u in honest_updates], dim=0)
+    h_mean = h_stack.mean(dim=0)
+    h_sigma = h_stack.std(dim=0, unbiased=False)
+    d_max = float(torch.cdist(h_stack, h_stack, p=2).max().item())
+    s_max = float(torch.cdist(h_stack, h_stack, p=2).pow(2).sum(dim=1).max().item())
+    r_med = float(torch.median(torch.linalg.vector_norm(h_stack, dim=1)).item())
+
+    alie = build_attack("alie", z_max=1.5)
+    assert isinstance(alie, ALIEAttack)
+    res_alie = alie.poison_round_updates(g, honest_updates, mal_seed, round_idx=1, seed=0)
+    assert torch.allclose(
+        res_alie[0].flat_delta.to(torch.float64), h_mean - 1.5 * h_sigma, atol=1e-5
+    )
+
+    ipm = build_attack("ipm", epsilon=0.5)
+    assert isinstance(ipm, IPMAttack)
+    res_ipm = ipm.poison_round_updates(g, honest_updates, mal_seed, round_idx=1, seed=0)
+    assert torch.allclose(res_ipm[0].flat_delta.to(torch.float64), -0.5 * h_mean, atol=1e-5)
+
+    mm = build_attack("min_max")
+    assert isinstance(mm, MinMaxAttack)
+    res_mm = mm.poison_round_updates(g, honest_updates, mal_seed, round_idx=1, seed=0)
+    cand_mm = res_mm[0].flat_delta.to(torch.float64)
+    assert (
+        float(torch.linalg.vector_norm(h_stack - cand_mm.unsqueeze(0), dim=1).max().item())
+        <= d_max + 1e-4
+    )
+
+    ms = build_attack("min_sum")
+    assert isinstance(ms, MinSumAttack)
+    res_ms = ms.poison_round_updates(g, honest_updates, mal_seed, round_idx=1, seed=0)
+    cand_ms = res_ms[0].flat_delta.to(torch.float64)
+    assert float((h_stack - cand_ms.unsqueeze(0)).pow(2).sum().item()) <= s_max + 1e-3
+
+    nb = build_attack("norm_bounded", max_norm_ratio=1.4, min_cosine=0.15)
+    assert isinstance(nb, NormBoundedReplacementAttack)
+    res_nb = nb.poison_round_updates(g, honest_updates, mal_seed, round_idx=1, seed=0)
+    d_nb = res_nb[0].flat_delta.to(torch.float64)
+    norm_nb = float(torch.linalg.vector_norm(d_nb).item())
+    cos_nb = float(
+        torch.dot(d_nb, h_mean).item() / (norm_nb * float(torch.linalg.vector_norm(h_mean).item()))
+    )
+    assert norm_nb <= 1.4 * r_med + 1e-4
+    assert cos_nb >= 0.15 - 1e-3
+
+    syb = build_attack("sybil")
+    assert isinstance(syb, SybilAttack)
+    res_syb = syb.poison_round_updates(g, honest_updates, mal_seed, round_idx=1, seed=7)
+    s_cos = float(
+        torch.nn.functional.cosine_similarity(res_syb[0].flat_delta, res_syb[1].flat_delta, dim=0)
+    )
+    assert s_cos > 0.99
+
+    dba0 = build_attack("dba", trigger_features=(3, 6, 8), subtrigger_index=0, num_subtriggers=2)
+    dba1 = build_attack("dba", trigger_features=(3, 6, 8), subtrigger_index=1, num_subtriggers=2)
+    assert isinstance(dba0, DBAAttack) and isinstance(dba1, DBAAttack)
+    assert set(dba0.local_trigger_features).isdisjoint(set(dba1.local_trigger_features))
+
+
+def test_fl_server_runs_coordinated_attack_round() -> None:
+    """Verify FLServer invokes poison_round_updates transparently for coordinated attacks."""
+    rng = np.random.default_rng(13)
+    clients = []
+    for idx in range(4):
+        X = rng.normal(size=(64, 6)).astype(np.float32)
+        y = (X[:, 0] > 0.0).astype(np.int64)
+        m = build_model("dnn", input_dim=6, num_classes=2, hidden_dim=8, num_layers=1, dropout=0.0)
+        atk = build_attack("alie", z_max=1.2) if idx == 3 else None
+        clients.append(FLClient(f"t_{idx}", idx, m, X, y, device=torch.device("cpu"), attack=atk))
+
+    gm = build_model("dnn", input_dim=6, num_classes=2, hidden_dim=8, num_layers=1, dropout=0.0)
+    server = FLServer(
+        gm,
+        clients,
+        X_test=clients[0].X_train_tensor.cpu().numpy(),
+        y_test=clients[0].y_train_tensor.cpu().numpy(),
+        device=torch.device("cpu"),
+    )
+    r_log = server.run_round(1, local_epochs=1, batch_size=32, lr=1e-3, seed=0)
+    assert r_log["num_malicious_clients"] == 1
+    assert np.isfinite(r_log["f1_macro"])

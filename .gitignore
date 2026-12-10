@@ -11,6 +11,7 @@ __pycache__/
 venv/
 .env
 .env.*
+testbed/certs/
 
 # Datasets: never commit raw or processed data.
 # Only data/README.md and MANIFEST.md files are tracked.
@@ -31,6 +32,7 @@ results/**/*.npy
 results/**/*.npz
 results/**/*.pcap
 results/**/*.pcapng
+results/**/*.tar.gz
 
 # Testbed captures
 *.pcap

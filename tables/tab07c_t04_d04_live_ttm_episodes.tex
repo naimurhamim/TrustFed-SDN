@@ -1,0 +1,16 @@
+\begin{table}[t]
+\centering
+\caption{Step 7 Live End-to-End Time-to-Mitigate (T-04) \& 60-Episode Statistical Rigor (D-04)}
+\label{tab:t04_d04_live}
+\begin{tabular}{lcccccc}
+\toprule
+Poll Interval & Episodes & Wait (ms) & Infer (ms) & Install (ms) & Drop Verify (ms) & E2E TTM (ms) \\
+\midrule
+1.0\,s & 15 & 703.4 & 46.33 & 30.4 & 1387.2 & 2167.3 $\pm$ 437.1 \\
+2.0\,s & 15 & 1023.1 & 42.69 & 16.3 & 1466.8 & 2548.9 $\pm$ 590.4 \\
+5.0\,s & 15 & 2513.6 & 58.25 & 17.2 & 1350.6 & 3939.7 $\pm$ 981.2 \\
+\midrule
+\multicolumn{7}{l}{D-04 (60 eps, 18,169 flows): Attack Block 30/30 (95\% Wilson CI [88.6\%, 100.0\%]); Benign Collateral 0/30 (95\% CI [0.0\%, 11.3\%]).} \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,4 +1,4 @@
-"""Live SDN tenant federated learning client (`Step 08`).
+"""Live SDN tenant federated learning client (`Step 08` + `L-02` Commit-Reveal).
 
 Reuses `trustfed.fl.client.FLClient`, `trustfed.privacy.dp_sgd.DPFLClient`,
 `trustfed.attacks`, and `trustfed.verify.protocol` without duplicating core ML,
@@ -8,6 +8,7 @@ privacy, or cryptographic verification algorithms.
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ import yaml
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
+from trustfed.aggregation.secure_robust import SCREEN_SCALE_BITS, ScreeningShareA, ScreeningShareB
 from trustfed.attacks import build_attack
 from trustfed.fl.aggregator import ClientUpdate
 from trustfed.fl.client import FLClient
@@ -32,13 +34,17 @@ from trustfed.privacy import (
 from trustfed.verify import (
     DEFAULT_SCALE_BITS,
     MODULUS_M,
+    ServerAggregateCommitment,
     SignedTenantSubmission,
+    TenantBeaconReveal,
+    TenantChecksumAttestation,
+    TenantCryptoAgent,
     TenantKeyMaterial,
+    TenantPublicKeyBundle,
     TenantPublicRegistry,
     VerificationProof,
     VerificationVerdict,
-    create_signed_submission,
-    verify_aggregate,
+    generate_local_tenant_key,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -93,6 +99,8 @@ class TenantRoundSubmission:
     dp_ms: float
     mask_commit_sign_ms: float
     epsilon_spent: float
+    share_a: ScreeningShareA | None = None
+    share_b: ScreeningShareB | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
@@ -241,7 +249,7 @@ def build_live_gru(
 
 
 class LiveTenantFLClient:
-    """Live SDN tenant FL client handling training, adaptive DP, signing, and proof verification."""
+    """Live SDN tenant FL client with local OS-random keys and 2-phase commit-reveal verify."""
 
     def __init__(
         self,
@@ -254,9 +262,9 @@ class LiveTenantFLClient:
         y_val: np.ndarray | None = None,
         X_test: np.ndarray | None = None,
         y_test: np.ndarray | None = None,
-        key_material: TenantKeyMaterial,
-        registry: TenantPublicRegistry,
-        group_key: bytes,
+        key_material: TenantKeyMaterial | None = None,
+        registry: TenantPublicRegistry | None = None,
+        insecure_deterministic_seed: int | None = None,
         rounds: int = 12,
         local_epochs: int = 1,
         dp_epsilon: float | None = None,
@@ -274,9 +282,19 @@ class LiveTenantFLClient:
         self.client_index = int(client_index)
         self.input_dim = int(X_train.shape[1])
         self.device = device if device is not None else get_default_device(prefer_gpu=False)
-        self.key_material = key_material
+        self.key_material = (
+            key_material
+            if key_material is not None
+            else generate_local_tenant_key(
+                self.tenant_id, insecure_deterministic_seed=insecure_deterministic_seed
+            )
+        )
         self.registry = registry
-        self.group_key = bytes(group_key)
+        self.crypto_agent = TenantCryptoAgent(
+            self.key_material,
+            registry=registry,
+            insecure_deterministic_seed=insecure_deterministic_seed,
+        )
         self.scale_bits = int(scale_bits)
         self.modulus = int(modulus)
         self.local_epochs = int(local_epochs)
@@ -333,9 +351,18 @@ class LiveTenantFLClient:
 
         self.deployed_flat_params: torch.Tensor = self.model.get_flat_params().clone()
         self.verified_round: int = 0
-        self.seen_nonces: set[tuple[str, bytes]] = set()
+        self.seen_nonces = self.crypto_agent.seen_nonces
         self.security_events: list[dict[str, Any]] = []
         self._last_update: ClientUpdate | None = None
+
+    def public_key_bundle(self) -> TenantPublicKeyBundle:
+        """Return only public keys for registry assembly."""
+        return self.key_material.public_bundle()
+
+    def set_registry(self, registry: TenantPublicRegistry) -> None:
+        """Set peer public key registry on this tenant."""
+        self.registry = registry
+        self.crypto_agent.set_registry(registry)
 
     @property
     def num_samples(self) -> int:
@@ -383,7 +410,7 @@ class LiveTenantFLClient:
         weight_decay: float = 1e-4,
         seed: int = 0,
     ) -> TenantRoundSubmission:
-        """Run local training (plus DP if active), then mask, commit, and Ed25519 sign."""
+        """Run local training (plus DP if active), then Phase-1 mask, beacon commit, and sign."""
         t0 = time.perf_counter()
         upd = self._core_client.local_train(
             global_flat_params,
@@ -401,12 +428,21 @@ class LiveTenantFLClient:
         dp_ms = t_train_ms if dp_active else 0.0
         local_train_only_ms = max(0.0, float(upd.local_train_time_sec) * 1000.0)
 
+        t_share0 = time.perf_counter()
+        share_a, share_b = self.crypto_agent.create_screening_shares(
+            upd.flat_params,
+            global_flat_params,
+            num_samples=upd.num_samples,
+            round_idx=int(round_idx),
+            scale_bits=SCREEN_SCALE_BITS,
+        )
+        share_gen_ms = (time.perf_counter() - t_share0) * 1000.0
+
         sub = self.resign_for_cohort(
             upd.flat_params,
             num_samples=upd.num_samples,
             round_idx=int(round_idx),
             participants=participants,
-            seed=int(seed),
         )
         mask_commit_sign_ms = sub.quantize_ms + sub.mask_ms + sub.checksum_ms + sub.sign_ms
 
@@ -417,7 +453,13 @@ class LiveTenantFLClient:
             dp_ms=dp_ms,
             mask_commit_sign_ms=float(mask_commit_sign_ms),
             epsilon_spent=self.epsilon_spent,
-            metadata={"round_idx": int(round_idx), "is_malicious": self.is_malicious},
+            share_a=share_a,
+            share_b=share_b,
+            metadata={
+                "round_idx": int(round_idx),
+                "is_malicious": self.is_malicious,
+                "share_gen_ms": float(share_gen_ms),
+            },
         )
 
     def resign_for_cohort(
@@ -429,21 +471,31 @@ class LiveTenantFLClient:
         participants: list[str] | tuple[str, ...] | None = None,
         seed: int = 0,
     ) -> SignedTenantSubmission:
-        """Create pairwise-masked & signed submission for a specific active tenant cohort."""
+        """Create Phase-1 pairwise-masked & signed submission for a specific active cohort."""
+        _ = seed
+        if self.registry is None:
+            raise RuntimeError(f"LiveTenantFLClient '{self.tenant_id}' missing public registry.")
         active_cohort = tuple(sorted(participants)) if participants else self.registry.client_ids
-        return create_signed_submission(
-            client_id=self.tenant_id,
-            flat_params=flat_params,
+        return self.crypto_agent.prepare_phase1(
+            flat_params,
             num_samples=int(num_samples),
             round_idx=int(round_idx),
-            key_material=self.key_material,
-            registry=self.registry,
-            group_key=self.group_key,
             participants=active_cohort,
             scale_bits=self.scale_bits,
             modulus=self.modulus,
-            seed=int(seed),
         )
+
+    def reveal_beacon(self, commitment: ServerAggregateCommitment) -> TenantBeaconReveal:
+        """Execute Phase 2a reveal against the server's locked commitment."""
+        return self.crypto_agent.reveal_beacon(commitment)
+
+    def attest_checksum(
+        self,
+        commitment: ServerAggregateCommitment,
+        beacon_reveals: Mapping[str, TenantBeaconReveal],
+    ) -> tuple[TenantChecksumAttestation, float]:
+        """Execute Phase 2b checksum attestation over the revealed public-coin challenge."""
+        return self.crypto_agent.attest_checksum(commitment, beacon_reveals)
 
     def verify_and_deploy(
         self,
@@ -452,14 +504,11 @@ class LiveTenantFLClient:
         expected_round_idx: int,
         expected_clients: list[str] | tuple[str, ...] | None = None,
     ) -> VerificationVerdict:
-        """Verify server proof cryptographically; update deployed weights only on success."""
-        verdict = verify_aggregate(
+        """Verify two-phase proof cryptographically; deploy weights only on success."""
+        verdict = self.crypto_agent.verify(
             proof,
-            registry=self.registry,
-            group_key=self.group_key,
             expected_round_idx=int(expected_round_idx),
             expected_clients=expected_clients,
-            seen_nonces=self.seen_nonces,
             scale_bits=self.scale_bits,
         )
         if verdict.ok:
@@ -468,7 +517,6 @@ class LiveTenantFLClient:
             self.model.set_flat_params(new_weights)
             self.verified_round = int(expected_round_idx)
         else:
-            # Rollback / preserve last verified global model parameters cleanly
             self.model.set_flat_params(self.deployed_flat_params)
             self.security_events.append(
                 {

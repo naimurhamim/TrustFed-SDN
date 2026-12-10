@@ -1,0 +1,78 @@
+{
+  "fedbn_bn": {
+    "compatible": false,
+    "reason": "BatchNorm computes cross-record mini-batch mean/variance across samples, violating record-level Poisson RDP sensitivity (enforced in DPFedBNClient)."
+  },
+  "fedavg": {
+    "compatible": true,
+    "n_seeds": 3,
+    "global_f1_mean": 90.24011449819359,
+    "global_f1_std": 0.06220103931428453,
+    "pers_f1_mean": 89.20078524630719,
+    "pers_f1_std": 0.1042851478243987,
+    "epsilon_mean": 3.9997385021118155,
+    "all_secagg_verified": true,
+    "shared_params": 44130,
+    "bytes_per_round": 1059264
+  },
+  "fedprox": {
+    "compatible": true,
+    "n_seeds": 3,
+    "global_f1_mean": 90.24131228597908,
+    "global_f1_std": 0.0622688224900972,
+    "pers_f1_mean": 89.20067633219121,
+    "pers_f1_std": 0.10264208167509599,
+    "epsilon_mean": 3.9997385021118155,
+    "all_secagg_verified": true,
+    "shared_params": 44130,
+    "bytes_per_round": 1059264
+  },
+  "fedadam": {
+    "compatible": true,
+    "n_seeds": 3,
+    "global_f1_mean": 90.14599516534285,
+    "global_f1_std": 0.12329917529298813,
+    "pers_f1_mean": 89.18751479817494,
+    "pers_f1_std": 0.11984537704441552,
+    "epsilon_mean": 3.9997385021118155,
+    "all_secagg_verified": true,
+    "shared_params": 44130,
+    "bytes_per_round": 1059264
+  },
+  "ditto": {
+    "compatible": true,
+    "n_seeds": 3,
+    "global_f1_mean": 90.24011449819359,
+    "global_f1_std": 0.06220103931428453,
+    "pers_f1_mean": 86.45835125978562,
+    "pers_f1_std": 0.4503580273992687,
+    "epsilon_mean": 3.9997385021118155,
+    "all_secagg_verified": true,
+    "shared_params": 44130,
+    "bytes_per_round": 1059264
+  },
+  "fedbn_ln": {
+    "compatible": true,
+    "n_seeds": 3,
+    "global_f1_mean": 90.22825620922306,
+    "global_f1_std": 0.06740925966379006,
+    "pers_f1_mean": 89.20920366310305,
+    "pers_f1_std": 0.09893271149083128,
+    "epsilon_mean": 3.9997385021118155,
+    "all_secagg_verified": true,
+    "shared_params": 44002,
+    "bytes_per_round": 1057728
+  },
+  "scaffold": {
+    "compatible": true,
+    "n_seeds": 3,
+    "global_f1_mean": 89.62044655628559,
+    "global_f1_std": 0.3574370399189522,
+    "pers_f1_mean": 88.36493671994255,
+    "pers_f1_std": 0.5476973133877304,
+    "epsilon_mean": 3.9997385021118155,
+    "all_secagg_verified": true,
+    "shared_params": 44130,
+    "bytes_per_round": 2118528
+  }
+}

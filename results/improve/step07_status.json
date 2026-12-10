@@ -1,0 +1,12 @@
+{
+  "updated_utc": "2026-12-10T07:00:11.114528+00:00",
+  "stage": "l04_sim_to_live_and_plots",
+  "completed": 2,
+  "total": 2,
+  "pct": 100.0,
+  "elapsed_sec": 0.04,
+  "eta_sec": 0.0,
+  "last_detail": "loaded from checkpoint",
+  "checkpoint_file": "D:\\StudyFolder\\UFTB\\study backup\\4th year\\Thesis\\TrustFed-SDN\\results\\improve\\step07_checkpoints.jsonl",
+  "log_file": "D:\\StudyFolder\\UFTB\\study backup\\4th year\\Thesis\\TrustFed-SDN\\results\\improve\\step07_progress.log"
+}

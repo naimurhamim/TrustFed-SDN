@@ -21,7 +21,7 @@ Every headline number cited in `README.md`, `docs/ARCHITECTURE.md`, `../07_Websi
 | `secagg_tamper_detection_pct` | `100.0%` (`1500/1500` trials, `0/300` false alarms) | `#kpiTamper`, Ch. 02, Ch. 05 |
 | `secagg_wire_overhead_ratio_n3_n10` | `1.256x` (`N=3`), `1.27x` (`N=10`), `1.29x` (`N=20`) | `#kpiWire`, Ch. 06 |
 | `adaptive_dp_insdn_mia_auc_pct_eps4` | `51.18%` full / `54.27%` rare Finance cohort | `#kpiMia`, Ch. 05 |
-| `live_testbed` | `4,392` flows, `64.26%` clean F1, `92.87%` ADR, `53.72%` vs `31.43%` 33% attack, `486.714 ms` round, `27.38 ms` OVS install, `100%` attack block, `0%` benign collateral, `2.70%` calibrated FBR | `#kpiOvs`, `#kpiOvsNote`, Ch. 03, Ch. 07 |
+| `live_testbed` | `4,392` flows, `64.26%` clean F1, `92.87%` ADR, `53.72%` vs `31.43%` 33% attack, `486.714 ms` round, `27.38 ms` OVS install, `100%` (`3/3` trials) attack block, `0%` (`0/3`) benign collateral, `2.70%` (`9/333`) calibrated FBR | `#kpiOvs`, `#kpiOvsNote`, Ch. 03, Ch. 07 |
 
 ---
 

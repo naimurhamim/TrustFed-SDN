@@ -162,6 +162,60 @@ def calibrate_noise_multiplier(
     return hi
 
 
+def calibrate_noise_multiplier_with_prior(
+    target_epsilon: float,
+    q: float,
+    steps: int,
+    delta: float,
+    *,
+    prior_rdp: np.ndarray | None = None,
+    orders: Sequence[int] = DEFAULT_ORDERS,
+    sigma_low: float = 0.05,
+    sigma_high: float = 500.0,
+    tol: float = 1e-4,
+) -> float:
+    """Smallest `sigma` so cumulative `prior_rdp + steps * rdp(q, sigma)` stays `<= target`."""
+    if target_epsilon <= 0.0:
+        raise ValueError(f"target_epsilon must be > 0, got {target_epsilon}.")
+    if steps <= 0:
+        return 0.0
+    orders_tuple = tuple(int(a) for a in orders)
+    prior_arr = (
+        np.asarray(prior_rdp, dtype=np.float64)
+        if prior_rdp is not None
+        else np.zeros(len(orders_tuple), dtype=np.float64)
+    )
+    if prior_arr.shape != (len(orders_tuple),):
+        raise ValueError(f"prior_rdp shape {prior_arr.shape} != ({len(orders_tuple)},).")
+
+    prior_eps, _ = rdp_to_epsilon(prior_arr, delta, orders_tuple)
+    if prior_eps >= target_epsilon:
+        raise ValueError(
+            f"Prior RDP already spends epsilon={prior_eps:.4f} >= target={target_epsilon}."
+        )
+
+    def _total_eps(sigma: float) -> float:
+        tot = prior_arr + rdp_sampled_gaussian(q, sigma, orders_tuple) * int(steps)
+        val, _ = rdp_to_epsilon(tot, delta, orders_tuple)
+        return val
+
+    if _total_eps(sigma_high) > target_epsilon:
+        raise ValueError(
+            f"Cannot reach epsilon={target_epsilon} with sigma <= {sigma_high} "
+            f"(prior_eps={prior_eps:.4f}, q={q}, steps={steps}, delta={delta})."
+        )
+    lo, hi = float(sigma_low), float(sigma_high)
+    if _total_eps(lo) <= target_epsilon:
+        return lo
+    while hi - lo > tol * max(1.0, lo):
+        mid = 0.5 * (lo + hi)
+        if _total_eps(mid) <= target_epsilon:
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
 class RDPAccountant:
     """Tracks cumulative RDP of a sequence of Sampled Gaussian Mechanism steps."""
 
@@ -169,6 +223,18 @@ class RDPAccountant:
         self.orders: tuple[int, ...] = tuple(int(a) for a in orders)
         self._rdp = np.zeros(len(self.orders), dtype=np.float64)
         self.steps = 0
+
+    @property
+    def rdp_curve(self) -> np.ndarray:
+        """Return a copy of the cumulative RDP array across `self.orders`."""
+        return self._rdp.copy()
+
+    def copy(self) -> RDPAccountant:
+        """Return an independent deep copy of this accountant state."""
+        cloned = RDPAccountant(orders=self.orders)
+        cloned._rdp = self._rdp.copy()
+        cloned.steps = int(self.steps)
+        return cloned
 
     def step(self, q: float, noise_multiplier: float, num_steps: int = 1) -> None:
         """Record `num_steps` steps with sampling rate `q` and noise multiplier `sigma`."""

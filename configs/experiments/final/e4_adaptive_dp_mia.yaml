@@ -15,11 +15,13 @@ dp_policies:
   - adaptive
 mean_epsilons: [0.5, 1.0, 2.0, 4.0, 8.0]
 delta: 1.0e-5
-max_grad_norm: 1.0
-expected_batch_size: 384
-rounds: 14
-local_epochs: 2
-lr: 0.002
+max_grad_norm: 0.5
+aseados_max_grad_norm: 0.8
+expected_batch_size: 512
+max_train_samples: 12000
+rounds: 12
+local_epochs: 1
+lr: 0.0025
 seeds: [0, 1, 2, 3, 4]
 metrics:
   - global_f1_macro

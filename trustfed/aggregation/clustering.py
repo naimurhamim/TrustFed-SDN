@@ -47,13 +47,28 @@ class CosineClusteringAggregator(Aggregator):
         clip_norm_factor: float = 1.5,
         min_cosine_to_median: float = 0.0,
         post_trim_beta: float = 0.1,
+        adaptive_threshold: bool = False,
+        ref_momentum: float = 0.0,
+        adaptive_mad_k: float = 3.0,
+        adaptive_min_cos_floor: float = -0.35,
     ) -> None:
         if float(max_norm_factor) <= 1.0:
             raise ValueError(f"max_norm_factor must be > 1.0, got {max_norm_factor}.")
+        if not 0.0 <= float(ref_momentum) < 1.0:
+            raise ValueError(f"ref_momentum must be in [0.0, 1.0), got {ref_momentum}.")
         self.max_norm_factor = float(max_norm_factor)
         self.clip_norm_factor = float(clip_norm_factor)
         self.min_cosine_to_median = float(min_cosine_to_median)
         self.post_trim_beta = float(post_trim_beta)
+        self.adaptive_threshold = bool(adaptive_threshold)
+        self.ref_momentum = float(ref_momentum)
+        self.adaptive_mad_k = float(adaptive_mad_k)
+        self.adaptive_min_cos_floor = float(adaptive_min_cos_floor)
+        self._ref_delta: torch.Tensor | None = None
+
+    def reset_state(self) -> None:
+        """Reset stored reference-direction momentum between independent FL runs."""
+        self._ref_delta = None
 
     def aggregate(
         self,
@@ -85,7 +100,14 @@ class CosineClusteringAggregator(Aggregator):
         norms_arr = np.asarray(norms, dtype=np.float64)
         positive_norms = norms_arr[norms_arr > 1e-12]
         r_med = float(np.median(positive_norms)) if len(positive_norms) > 0 else 1.0
-        norm_upper_bound = self.max_norm_factor * r_med
+        if self.adaptive_threshold:
+            mad_r = float(np.median(np.abs(norms_arr - r_med)))
+            norm_upper_bound = min(
+                4.0 * r_med,
+                max(self.max_norm_factor * r_med, r_med + 4.0 * mad_r),
+            )
+        else:
+            norm_upper_bound = self.max_norm_factor * r_med
 
         # Step 1: Magnitude outlier check
         norm_valid_indices = [
@@ -103,6 +125,24 @@ class CosineClusteringAggregator(Aggregator):
         delta_med = sorted_valid[(n_val - 1) // 2 : n_val // 2 + 1, :].mean(dim=0)
         med_norm = float(torch.linalg.vector_norm(delta_med).item())
 
+        ref_vec = delta_med
+        ref_norm = med_norm
+        if (
+            self.ref_momentum > 0.0
+            and self._ref_delta is not None
+            and self._ref_delta.numel() == delta_med.numel()
+        ):
+            ref_d = self._ref_delta.to(device=device, dtype=torch.float64)
+            ref_d_norm = float(torch.linalg.vector_norm(ref_d).item())
+            if med_norm > 1e-12 and ref_d_norm > 1e-12:
+                blended = (1.0 - self.ref_momentum) * (delta_med / med_norm) + self.ref_momentum * (
+                    ref_d / ref_d_norm
+                )
+                blended_norm = float(torch.linalg.vector_norm(blended).item())
+                if blended_norm > 1e-12:
+                    ref_vec = blended
+                    ref_norm = blended_norm
+
         # Pairwise cosine matrix across all K clients
         unit_deltas = torch.stack(
             [d / max(r, 1e-12) for d, r in zip(deltas, norms, strict=True)],
@@ -114,8 +154,8 @@ class CosineClusteringAggregator(Aggregator):
         peer_scores: list[float] = []
         k_peers = max(1, n_clients // 2)
         for i in range(n_clients):
-            if med_norm > 1e-12 and norms[i] > 1e-12:
-                c_med = float(torch.dot(deltas[i], delta_med).item() / (norms[i] * med_norm))
+            if ref_norm > 1e-12 and norms[i] > 1e-12:
+                c_med = float(torch.dot(deltas[i], ref_vec).item() / (norms[i] * ref_norm))
             else:
                 c_med = 0.0
             cos_to_med.append(c_med)
@@ -127,13 +167,26 @@ class CosineClusteringAggregator(Aggregator):
             else:
                 peer_scores.append(1.0)
 
+        if self.adaptive_threshold:
+            valid_cos = np.asarray([cos_to_med[i] for i in norm_valid_indices], dtype=np.float64)
+            med_c = float(np.median(valid_cos))
+            mad_c = float(np.median(np.abs(valid_cos - med_c)))
+            eff_min_cos = max(
+                self.adaptive_min_cos_floor,
+                min(self.min_cosine_to_median, med_c - self.adaptive_mad_k * max(mad_c, 0.05)),
+            )
+            eff_peer_cos = min(-0.05, eff_min_cos)
+        else:
+            eff_min_cos = self.min_cosine_to_median
+            eff_peer_cos = -0.05
+
         accepted_indices: list[int] = []
         rejected_indices: list[int] = []
         norm_valid_set = set(norm_valid_indices)
 
         for i in range(n_clients):
             is_norm_ok = i in norm_valid_set
-            is_dir_ok = cos_to_med[i] >= self.min_cosine_to_median and peer_scores[i] >= -0.05
+            is_dir_ok = cos_to_med[i] >= eff_min_cos and peer_scores[i] >= eff_peer_cos
             if is_norm_ok and is_dir_ok:
                 accepted_indices.append(i)
             else:
@@ -172,6 +225,15 @@ class CosineClusteringAggregator(Aggregator):
                 w_i = float(max(1, int(updates[idx].num_samples))) / float(total_samples)
                 weights_map[updates[idx].client_id] = w_i
                 agg_delta.add_(d_clip, alpha=w_i)
+
+        if self.ref_momentum > 0.0:
+            if self._ref_delta is None or self._ref_delta.numel() != agg_delta.numel():
+                self._ref_delta = agg_delta.detach().clone()
+            else:
+                prev_ref = self._ref_delta.to(device=agg_delta.device, dtype=agg_delta.dtype)
+                self._ref_delta = (
+                    self.ref_momentum * prev_ref + (1.0 - self.ref_momentum) * agg_delta.detach()
+                ).clone()
 
         new_global = (ref_global + agg_delta).to(dtype=dtype)
         elapsed = time.perf_counter() - t0

@@ -64,10 +64,10 @@ from trustfed.privacy import (  # noqa: E402
 )
 from trustfed.verify import (  # noqa: E402
     DEFAULT_SCALE_BITS,
-    create_signed_submission,
-    generate_tenant_keys,
+    create_local_tenant_agents,
     measure_quantization_error,
     server_secure_aggregate,
+    tamper_colluding_server_forgery,
     tamper_dropped_tenant,
     tamper_modified_aggregate,
     tamper_replayed_update,
@@ -3805,8 +3805,9 @@ def benchmark_step06_tamper_and_honest_runs(
     honest_rounds_per_n: int = 100,
     tamper_trials_per_attack: int = 100,
     scale_bits: int = DEFAULT_SCALE_BITS,
+    insecure_deterministic_keys: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Run honest false-alarm audit and 4-type tamper detection benchmark across N."""
+    """Run honest false-alarm audit + tamper & collusion detection benchmark across N."""
     rows: list[dict[str, Any]] = []
     summary_by_n: dict[str, Any] = {}
 
@@ -3817,11 +3818,16 @@ def benchmark_step06_tamper_and_honest_runs(
         ("dropped_tenant", "Tamper 2: Dropped Tenant Submission"),
         ("replayed_update", "Tamper 3: Replayed Old-Round Update"),
         ("substituted_update", "Tamper 4: Substituted / Forged Tenant Update"),
+        ("collusion_forgery", "Tamper 5: Server + 1 Colluding Tenant Forgery"),
     ]
 
     for num_tenants in tenant_counts:
         client_ids = [f"tenant_{i}" for i in range(num_tenants)]
-        materials, registry, group_key = generate_tenant_keys(client_ids, seed=100 + num_tenants)
+        agents, registry = create_local_tenant_agents(
+            client_ids,
+            insecure_deterministic_keys=insecure_deterministic_keys,
+            seed=100 + num_tenants,
+        )
         gen = torch.Generator(device="cpu").manual_seed(2026 + num_tenants)
         server_nonces: set[tuple[str, bytes]] = set()
         client_nonces: set[tuple[str, bytes]] = set()
@@ -3833,16 +3839,11 @@ def benchmark_step06_tamper_and_honest_runs(
 
         for round_idx in range(1, honest_rounds_per_n + 1):
             subs = [
-                create_signed_submission(
-                    cid,
+                agents[cid].prepare_phase1(
                     torch.randn(param_dim, generator=gen) * 0.25,
                     num_samples=500 + 200 * idx,
                     round_idx=round_idx,
-                    key_material=materials[cid],
-                    registry=registry,
-                    group_key=group_key,
                     scale_bits=scale_bits,
-                    seed=100 + num_tenants,
                 )
                 for idx, cid in enumerate(client_ids)
             ]
@@ -3850,13 +3851,13 @@ def benchmark_step06_tamper_and_honest_runs(
                 subs,
                 registry,
                 round_idx=round_idx,
+                client_agents=agents,
                 seen_nonces=server_nonces,
                 scale_bits=scale_bits,
             )
             verdict = verify_aggregate(
                 proof,
                 registry,
-                group_key,
                 expected_round_idx=round_idx,
                 seen_nonces=client_nonces,
                 scale_bits=scale_bits,
@@ -3867,10 +3868,10 @@ def benchmark_step06_tamper_and_honest_runs(
             round_submissions_cache.append(subs)
             round_proofs_cache.append(proof)
 
-        # Evaluate tamper attacks across rounds 2..honest_rounds_per_n (using fresh nonces view
-        # matching round t before round t's acceptance, plus cached previous-round submissions)
+        # Evaluate tamper & collusion attacks across rounds 2..honest_rounds_per_n
         det_counts: dict[str, int] = {k: 0 for k, _ in attack_types if k != "honest_rounds"}
         det_reasons: dict[str, str] = {}
+        collusion_modes = ("post_reveal_kernel", "pre_reveal_guess", "beacon_bias")
 
         for trial_idx in range(tamper_trials_per_attack):
             src_idx = (trial_idx % (honest_rounds_per_n - 1)) + 1  # index >= 1 (round >= 2)
@@ -3878,7 +3879,6 @@ def benchmark_step06_tamper_and_honest_runs(
             subs = round_submissions_cache[src_idx]
             prev_sub = round_submissions_cache[src_idx - 1][trial_idx % num_tenants]
             proof = round_proofs_cache[src_idx]
-            # Snapshot nonces seen BEFORE round_idx
             seen_before_round = {
                 (s.header.client_id, s.header.nonce)
                 for r in range(src_idx)
@@ -3891,7 +3891,6 @@ def benchmark_step06_tamper_and_honest_runs(
             v1a = verify_aggregate(
                 bad_mod_f,
                 registry,
-                group_key,
                 expected_round_idx=round_idx,
                 seen_nonces=set(seen_before_round),
                 scale_bits=scale_bits,
@@ -3904,7 +3903,6 @@ def benchmark_step06_tamper_and_honest_runs(
             v1b = verify_aggregate(
                 bad_mod_lsb,
                 registry,
-                group_key,
                 expected_round_idx=round_idx,
                 seen_nonces=set(seen_before_round),
                 scale_bits=scale_bits,
@@ -3914,12 +3912,16 @@ def benchmark_step06_tamper_and_honest_runs(
                 det_reasons.setdefault("modified_aggregate_lsb", v1b.reason)
 
             bad_drop = tamper_dropped_tenant(
-                subs, round_idx=round_idx, drop_index=trial_idx % num_tenants, scale_bits=scale_bits
+                subs,
+                round_idx=round_idx,
+                drop_index=trial_idx % num_tenants,
+                secrets_map=agents,
+                registry=registry,
+                scale_bits=scale_bits,
             )
             v2 = verify_aggregate(
                 bad_drop,
                 registry,
-                group_key,
                 expected_round_idx=round_idx,
                 seen_nonces=set(seen_before_round),
                 scale_bits=scale_bits,
@@ -3934,7 +3936,6 @@ def benchmark_step06_tamper_and_honest_runs(
             v3 = verify_aggregate(
                 bad_replay,
                 registry,
-                group_key,
                 expected_round_idx=round_idx,
                 seen_nonces=set(seen_before_round),
                 scale_bits=scale_bits,
@@ -3948,12 +3949,13 @@ def benchmark_step06_tamper_and_honest_runs(
                 round_idx=round_idx,
                 replace_index=trial_idx % num_tenants,
                 seed=5000 + trial_idx,
+                secrets_map=agents,
+                registry=registry,
                 scale_bits=scale_bits,
             )
             v4 = verify_aggregate(
                 bad_sub,
                 registry,
-                group_key,
                 expected_round_idx=round_idx,
                 seen_nonces=set(seen_before_round),
                 scale_bits=scale_bits,
@@ -3961,6 +3963,30 @@ def benchmark_step06_tamper_and_honest_runs(
             if not v4.ok:
                 det_counts["substituted_update"] += 1
                 det_reasons.setdefault("substituted_update", v4.reason)
+
+            col_id = client_ids[trial_idx % num_tenants]
+            col_mode = collusion_modes[trial_idx % len(collusion_modes)]
+            bad_col = tamper_colluding_server_forgery(
+                subs,
+                agents,
+                colluder_id=col_id,
+                colluder_key=agents[col_id].key_material,
+                registry=registry,
+                round_idx=round_idx,
+                attack_mode=col_mode,
+                scale_bits=scale_bits,
+                seed=trial_idx,
+            )
+            v5 = verify_aggregate(
+                bad_col,
+                registry,
+                expected_round_idx=round_idx,
+                seen_nonces=set(seen_before_round),
+                scale_bits=scale_bits,
+            )
+            if not v5.ok:
+                det_counts["collusion_forgery"] += 1
+                det_reasons.setdefault("collusion_forgery", v5.reason)
 
         n_key = f"n{num_tenants}"
         summary_by_n[n_key] = {
@@ -4014,6 +4040,7 @@ def benchmark_step06_overhead(
     tenant_counts: tuple[int, ...] = (3, 5, 10),
     num_timed_rounds: int = 20,
     scale_bits: int = DEFAULT_SCALE_BITS,
+    insecure_deterministic_keys: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Measure exact Step 06 latency and byte overhead breakdown vs Plain FedAvg."""
     rows: list[dict[str, Any]] = []
@@ -4021,7 +4048,17 @@ def benchmark_step06_overhead(
 
     for num_tenants in tenant_counts:
         client_ids = [f"tenant_{i}" for i in range(num_tenants)]
-        sec_agg = build_aggregator("secure_fedavg", scale_bits=scale_bits, seed=77 + num_tenants)
+        agents, registry = create_local_tenant_agents(
+            client_ids,
+            insecure_deterministic_keys=insecure_deterministic_keys,
+            seed=77 + num_tenants,
+        )
+        sec_agg = build_aggregator(
+            "secure_fedavg",
+            scale_bits=scale_bits,
+            seed=77 + num_tenants,
+            registry=registry,
+        )
         plain_agg = FedAvgAggregator()
         gen = torch.Generator(device="cpu").manual_seed(333 + num_tenants)
         init_global = torch.zeros(param_dim, dtype=torch.float32)
@@ -4053,7 +4090,7 @@ def benchmark_step06_overhead(
                 for i, cid in enumerate(client_ids)
             ]
             res_plain = plain_agg.aggregate(init_global, updates)
-            res_sec = sec_agg.aggregate(init_global, updates)
+            res_sec = sec_agg.aggregate(init_global, updates, client_agents=agents)
             if r_idx <= 2:
                 continue
 
@@ -4136,6 +4173,7 @@ def plot_step06_tamper_matrix(
         ("dropped_tenant", "Tamper 2:\nDropped\nTenant"),
         ("replayed_update", "Tamper 3:\nReplayed Old\nUpdate"),
         ("substituted_update", "Tamper 4:\nSubstituted\nUpdate"),
+        ("collusion_forgery", "Tamper 5:\nServer+1 Colluder\nForgery"),
         ("honest_rounds", "Honest Baseline:\nFalse Alarm Rate\n(100 Rounds)"),
     ]
 
@@ -4158,7 +4196,7 @@ def plot_step06_tamper_matrix(
         bars = ax0.bar(x + offset, vals, width=width, label=n_lbl, color=col, alpha=0.88)
         for b_i, bar in enumerate(bars):
             h = bar.get_height()
-            txt = f"{h:.0f}%" if b_i < 5 else f"{h:.1f}%"
+            txt = f"{h:.0f}%" if b_i < (len(scenarios) - 1) else f"{h:.1f}%"
             y_offset = 1.6 + (idx_n % 2) * 3.8
             ax0.text(
                 bar.get_x() + bar.get_width() / 2.0,
@@ -4170,7 +4208,7 @@ def plot_step06_tamper_matrix(
                 fontweight="bold",
             )
 
-    ax0.axvline(4.5, color="#333333", linestyle="--", linewidth=1.2)
+    ax0.axvline(len(scenarios) - 1.5, color="#333333", linestyle="--", linewidth=1.2)
     ax0.set_xticks(x)
     ax0.set_xticklabels([lbl for _, lbl in scenarios], fontsize=8.0)
     ax0.set_ylim(0.0, 120.0)
@@ -4426,6 +4464,7 @@ def run_step06_full_sweep(
     weight_decay: float = 1e-4,
     max_train_samples: int = 24000,
     device: torch.device | None = None,
+    insecure_deterministic_keys: bool = False,
 ) -> dict[str, Any]:
     """Execute the complete Step 06 Verifiable Secure Aggregation evaluation suite."""
     t_sweep_start = time.perf_counter()
@@ -4455,13 +4494,14 @@ def run_step06_full_sweep(
         quant_rows.append(qe)
     pd.DataFrame(quant_rows).to_csv(target_dir / "quantization_error.csv", index=False)
 
-    # 2. Tamper detection + 100 honest rounds across N in {3, 5, 10}
+    # 2. Tamper & collusion detection + 100 honest rounds across N in {3, 5, 10}
     tamper_rows, tamper_summary = benchmark_step06_tamper_and_honest_runs(
         param_dim=param_dim,
         tenant_counts=(3, 5, 10),
         honest_rounds_per_n=100,
         tamper_trials_per_attack=100,
         scale_bits=DEFAULT_SCALE_BITS,
+        insecure_deterministic_keys=insecure_deterministic_keys,
     )
     pd.DataFrame(tamper_rows).to_csv(target_dir / "tamper_test_table.csv", index=False)
 
@@ -4471,6 +4511,7 @@ def run_step06_full_sweep(
         tenant_counts=(3, 5, 10),
         num_timed_rounds=20,
         scale_bits=DEFAULT_SCALE_BITS,
+        insecure_deterministic_keys=insecure_deterministic_keys,
     )
     pd.DataFrame(overhead_rows).to_csv(target_dir / "overhead_breakdown.csv", index=False)
 
@@ -4656,6 +4697,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run the complete Step 06 Verifiable Secure Aggregation benchmark sweep and plots.",
     )
+    parser.add_argument(
+        "--insecure-deterministic-keys",
+        action="store_true",
+        help="Opt into legacy deterministic keys for simulation replay (disabled by default).",
+    )
     args = parser.parse_args(argv)
 
     if args.sweep_step03:
@@ -4671,7 +4717,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.sweep_step06:
-        run_step06_full_sweep()
+        run_step06_full_sweep(insecure_deterministic_keys=args.insecure_deterministic_keys)
         return 0
 
     if not args.config:

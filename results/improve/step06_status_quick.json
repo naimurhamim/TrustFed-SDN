@@ -1,0 +1,13 @@
+{
+  "updated_utc": "2026-12-09T14:50:46.472039+00:00",
+  "stage": "M05",
+  "completed": 19,
+  "total": 19,
+  "pct": 100.0,
+  "executed_new": 0,
+  "skipped_cached": 19,
+  "wall_elapsed_sec": 0.03,
+  "eta_sec": 0.0,
+  "last_detail": "M05|dp_secagg|cicids2017|fedbn_ln|seed=0 -> val=90.31%",
+  "checkpoint_file": "D:\\StudyFolder\\UFTB\\study backup\\4th year\\Thesis\\TrustFed-SDN\\results\\improve\\step06_checkpoints_quick.jsonl"
+}

@@ -36,9 +36,10 @@ from trustfed.fl.aggregator import ClientUpdate
 from trustfed.metrics import compute_detection_metrics
 from trustfed.models import set_all_seeds, train_pytorch_model
 from trustfed.verify import (
-    create_signed_submission,
-    generate_tenant_keys,
-    server_secure_aggregate,
+    create_local_tenant_agents,
+    server_commit_aggregate,
+    server_finalize_proof,
+    tamper_colluding_server_forgery,
     tamper_dropped_tenant,
     tamper_modified_aggregate,
     tamper_replayed_update,
@@ -894,55 +895,60 @@ class TrustFedStudioEngine:
         }
 
     def simulate_tamper(self, *, tamper_mode: str = "none") -> dict[str, Any]:
-        """Run real 48-bit X25519 + Merkle + Dual-Prime Checksum + Ed25519 verification."""
+        """Run 48-bit X25519 + Merkle + Commit-Reveal Public-Coin + Ed25519 verification."""
         client_ids = ["t1_finance", "t2_healthcare", "t3_education"]
         bundle = self.ensure_model_bundle()
         dim = min(4096, bundle["model"].get_flat_params().numel())
-        materials, registry, group_key = generate_tenant_keys(client_ids, seed=11)
+        agents, registry = create_local_tenant_agents(client_ids)
 
         prev_subs = [
-            create_signed_submission(
-                cid,
+            agents[cid].prepare_phase1(
                 torch.randn(dim) * 0.01,
                 num_samples=400,
                 round_idx=1,
-                key_material=materials[cid],
-                registry=registry,
-                group_key=group_key,
-                seed=11,
             )
             for cid in client_ids
         ]
         subs = [
-            create_signed_submission(
-                cid,
+            agents[cid].prepare_phase1(
                 torch.randn(dim) * 0.01,
                 num_samples=400,
                 round_idx=2,
-                key_material=materials[cid],
-                registry=registry,
-                group_key=group_key,
-                seed=11,
             )
             for cid in client_ids
         ]
 
-        proof = server_secure_aggregate(subs, registry, round_idx=2)
+        commit = server_commit_aggregate(subs, registry, round_idx=2)
+        reveals = {cid: agents[cid].reveal_beacon(commit) for cid in client_ids}
+        attestations = {cid: agents[cid].attest_checksum(commit, reveals)[0] for cid in client_ids}
+        proof = server_finalize_proof(commit, reveals, attestations, registry)
+
         if tamper_mode == "add_mod_0.05":
             proof = tamper_modified_aggregate(proof, lsb_only=False, delta_float=0.05)
         elif tamper_mode == "lsb_plus_1":
             proof = tamper_modified_aggregate(proof, lsb_only=True)
         elif tamper_mode == "drop_tenant":
-            proof = tamper_dropped_tenant(subs, round_idx=2)
+            proof = tamper_dropped_tenant(subs, round_idx=2, secrets_map=agents, registry=registry)
         elif tamper_mode == "replay":
             proof = tamper_replayed_update(subs, prev_subs[0], round_idx=2)
         elif tamper_mode == "substitute":
-            proof = tamper_substituted_update(subs, round_idx=2)
+            proof = tamper_substituted_update(
+                subs, round_idx=2, secrets_map=agents, registry=registry
+            )
+        elif tamper_mode == "collusion":
+            col_id = client_ids[0]
+            proof = tamper_colluding_server_forgery(
+                subs,
+                agents,
+                colluder_id=col_id,
+                colluder_key=agents[col_id].key_material,
+                registry=registry,
+                round_idx=2,
+            )
 
         verdict = verify_aggregate(
             proof,
             registry,
-            group_key,
             expected_round_idx=2,
             expected_clients=client_ids,
         )

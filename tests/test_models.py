@@ -9,18 +9,23 @@ import torch
 from trustfed.metrics import compute_detection_metrics, summarize_seed_metrics
 from trustfed.models import (
     VALID_SEQ_MODES,
+    CNN1DClassifier,
     DNNClassifier,
     GRUClassifier,
     LSTMClassifier,
     build_model,
+    calibrate_energy_threshold,
+    compute_energy_scores,
     evaluate_pytorch_model,
+    evaluate_zeroday_detection,
     reshape_tabular_to_sequence,
     select_best_model_by_spec,
     train_pytorch_model,
 )
+from trustfed.privacy import compute_per_sample_grads
 
 
-@pytest.mark.parametrize("model_type", ["dnn", "gru", "lstm"])
+@pytest.mark.parametrize("model_type", ["dnn", "gru", "lstm", "cnn1d"])
 @pytest.mark.parametrize("num_classes", [2, 7])
 def test_unified_model_interface_and_flat_params(model_type: str, num_classes: int) -> None:
     """All three models accept (B, D) and return (B, num_classes) plus flat-param roundtrip."""
@@ -175,3 +180,93 @@ def test_selection_rule_spec() -> None:
     decision_2 = select_best_model_by_spec(cands_2, gru_margin_f1_points=0.5)
     assert decision_2["selected_model_type"] == "dnn"
     assert decision_2["gru_within_margin"] is False
+
+
+def test_sequence_3d_gru_cnn1d_batchnorm_and_vmap_dpsgd() -> None:
+    """Verify 3-D sequence forwards, BatchNorm option, and GroupNorm CNN1D DP-SGD compatibility."""
+    from trustfed.privacy import functional_gru_forward
+
+    x_seq = torch.randn(10, 8, 12)
+    gru_seq = build_model(
+        "gru",
+        input_dim=12,
+        num_classes=2,
+        hidden_dim=32,
+        num_layers=2,
+        dropout=0.0,
+        seq_mode="single_step",
+        num_chunks=1,
+    )
+    gru_seq.eval()
+    logits_mod = gru_seq(x_seq)
+    params_gru = {n: p for n, p in gru_seq.named_parameters() if p.requires_grad}
+    logits_fn = functional_gru_forward(gru_seq, params_gru, x_seq)  # type: ignore[arg-type]
+    assert logits_mod.shape == (10, 2)
+    assert torch.allclose(logits_mod, logits_fn, atol=1e-5, rtol=1e-5)
+
+    cnn = CNN1DClassifier(input_dim=12, num_classes=2, hidden_dim=32, num_layers=2, dropout=0.0)
+    out_3d = cnn(x_seq)
+    out_2d = cnn(x_seq[:, -1, :])
+    assert out_3d.shape == (10, 2)
+    assert out_2d.shape == (10, 2)
+    params_cnn = {n: p for n, p in cnn.named_parameters() if p.requires_grad}
+    yb = torch.randint(0, 2, (10,))
+    per_sample = compute_per_sample_grads(cnn, params_cnn, x_seq, yb)
+    assert all(v.shape[0] == 10 for v in per_sample.values())
+
+    gru_bn = build_model(
+        "gru",
+        input_dim=12,
+        num_classes=2,
+        hidden_dim=32,
+        num_layers=2,
+        seq_mode="single_step",
+        norm_type="batchnorm",
+    )
+    gru_bn.train()
+    assert gru_bn(x_seq).shape == (10, 2)
+
+
+def test_openset_energy_zeroday_scoring() -> None:
+    """Verify free-energy calibration respects target FPR and separates unseen outliers."""
+    rng = np.random.default_rng(12)
+    X_tr = np.vstack([rng.normal(-2.0, 0.5, (80, 6)), rng.normal(2.0, 0.5, (80, 6))]).astype(
+        np.float32
+    )
+    y_tr = np.array([0] * 80 + [1] * 80, dtype=np.int64)
+    model = DNNClassifier(input_dim=6, num_classes=2, hidden_dim=32, num_layers=2, dropout=0.0)
+    train_pytorch_model(
+        model,
+        X_tr,
+        y_tr,
+        epochs=10,
+        batch_size=32,
+        lr=1e-2,
+        seed=0,
+        device=torch.device("cpu"),
+    )
+
+    X_val_b = rng.normal(-2.0, 0.5, (60, 6)).astype(np.float32)
+    X_te_b = rng.normal(-2.0, 0.5, (60, 6)).astype(np.float32)
+    X_unseen = rng.normal(3.0, 0.5, (50, 6)).astype(np.float32)
+    X_known = np.vstack([X_te_b, rng.normal(2.0, 0.5, (50, 6)).astype(np.float32)])
+    y_known = np.array([0] * 60 + [1] * 50, dtype=np.int64)
+
+    e_sample = compute_energy_scores(np.array([[4.0, -4.0], [0.0, 0.0]], dtype=np.float32))
+    assert e_sample[1] > e_sample[0]
+    tau = calibrate_energy_threshold(np.linspace(0.0, 1.0, 101), target_fpr=0.05)
+    assert np.isclose(tau, 0.95)
+
+    res = evaluate_zeroday_detection(
+        model,
+        X_val_b,
+        X_te_b,
+        X_unseen,
+        X_known,
+        y_known,
+        target_fpr=0.05,
+        device=torch.device("cpu"),
+    )
+    assert 0.0 <= res["benign_fpr_energy"] <= 0.25
+    assert res["zeroday_recall_hybrid"] >= res["zeroday_recall_supervised"] - 1e-12
+    assert res["known_f1_macro"] >= 0.90

@@ -18,11 +18,11 @@ All headline numbers below come directly from verified 5-seed runs in [`results/
 | Capability | Empirical Metric | Measured Result (`results/final/key_numbers.json`) |
 | :--- | :--- | :--- |
 | **Centralized & Clean FL Utility** | Centralized GRU vs. FedAvg (InSDN, Natural `N=3`) | `99.74 ± 0.05%` vs. `99.13 ± 0.06%` Macro-F1 |
-| **Byzantine Poisoning Robustness** | 20% Scaling Attack in Full Stack (`R4` vs. Plain `R1`) | `75.97 ± 0.29%` vs. `21.73 ± 8.70%` Macro-F1 (`100%` mal. rejected) |
+| **Byzantine Poisoning Robustness** | 20% Scaling Attack in Full Stack (`R4` vs. Plain `R1`) | `75.97 ± 0.29%` vs. `21.73 ± 8.70%` Macro-F1 (`100%`, `10/10` trials mal. rejected) |
 | **Adaptive R&eacute;nyi DP Privacy** | Membership Inference AUC (`eps_bar = 4.0`, InSDN) | `51.18%` full partition · `54.27%` rare Finance cohort |
-| **Cryptographic SecAgg Integrity** | Tampered Proof Detection / Honest False Alarms | `100.0%` (`1,500/1,500`) detected · `0` (`0/300`) false alarms |
+| **Cryptographic SecAgg Integrity** | Tampered Proof Detection / Honest False Alarms | `100.0%` (`1,500/1,500` trials) detected · `0` (`0/300`) false alarms |
 | **48-Bit Packed SecAgg Wire Cost** | Round-Trip Wire Overhead vs. Plain FedAvg | `1.256x` (`N=3`) · `1.270x` (`N=10`) · `1.290x` (`N=20`) |
-| **Live OVS + OS-Ken Enforcement** | OpenFlow `priority=300` Rule Install &amp; Live FBR | `27.38 ms` install · `100%` attack block · `0%` benign block · `2.70%` calibrated FBR |
+| **Live OVS + OS-Ken Enforcement** | OpenFlow `priority=300` Rule Install &amp; Live FBR | `27.38 ms` install · `100%` (`3/3` trials) attack block · `0%` (`0/3`) benign block · `2.70%` (`9/333`) calibrated FBR (`θ=0.98`) |
 
 ---
 
@@ -32,6 +32,8 @@ All headline numbers below come directly from verified 5-seed runs in [`results/
 2. **Two-Stage Byzantine Defense (`trustfed/aggregation/`):** Filters poisoned label-flip, backdoor-trigger, and scaling updates via pairwise cosine clustering (`cutoff=0.5`) and coordinate-wise trimmed-mean / median aggregation (`beta=0.2`).
 3. **48-Bit Packed Verifiable SecAgg (`trustfed/verify/`):** Fixed-point `Q=20` quantization packed into 48-bit words, blinded by X25519 + SHAKE-256 pairwise masks modulo `2^61 - 1`, and authenticated with canonical SHA-256 Merkle commitments + Ed25519 server/client transcript signatures (`1,781 B` proof overhead).
 4. **Closed-Loop Live SDN Mitigation (`testbed/`):** Live Ubuntu 22.04 L1 Linux namespaces (`t1..t3`) and per-tenant Open vSwitch switches (`br_t1..br_t3`) driven by `os-ken==3.0.1` OpenFlow 1.3 controllers with automatic TTL flow-rule expiry (`486.714 ms` end-to-end 7-stage round latency).
+
+> **Cryptographic Scope Note (`v2.0` `L-01` + `L-02` + `S-05`):** In `v2.0` code (`results/improve/L01/summary.json`, `results/improve/S05/mtls_latency.json`), `SecureAggregator(robust_screening=True)` uses **Two-Server 2PC Matrix Beaver secret-shared screening** (`TwoServerSecureScreener` over $\mathbb{Z}_{2^{64}}$ `Share A`/`Share B`) instead of pre-masking plaintext clustering — achieving `100.0%` malicious rejection (`2.71%` FRR, `75.95%` F1) on 5-seed `InSDN` `scaling`/`label_flip` (`2.265×–2.299×` client round-trip ratio vs `1.265×–1.298×` pure `L-02` SecAgg) — combined with decentralized OS-random Commit-Reveal keys (`L-02`) and mutual TLS live RPC (`S-05`, `+267.59 ms`/round across two loopback servers, `--no-tls` optional). *(Note: headline table numbers above still reflect consolidated `v1.0` `results/final/key_numbers.json` baselines pending full `v2.0` Step 9 regeneration.)*
 
 ---
 
@@ -43,10 +45,19 @@ git clone https://github.com/naimurhamim/TrustFed-SDN.git
 cd TrustFed-SDN
 py -3.12 -m venv .venv
 .\make.cmd install          # Editable install + pytest, ruff, black
-.\make.cmd check            # Lint + full pytest suite + import check
+.\make.cmd check            # Lint + full pytest suite (121 tests) + import check
 .\make.cmd reproduce-quick  # Fast Step 09 regeneration + verification
 .\make.cmd qr               # Generate & decode-verify SVG/PNG/PDF QR assets
 .\make.cmd site-preview     # Browse the 10-chapter Research Monograph at :8080
+```
+
+### 1-Click Live Defense Demo, Mobile QR Arena & Website Publishing (`v2.0`)
+```powershell
+.\LAUNCH_TRUSTFED_DEMO.bat  # Desktop Control Hub app window (127.0.0.1:8050/hub)
+.\make.cmd hub              # Same Control Hub + Studio + LAN Arena on 0.0.0.0:8050
+.\make.cmd arena            # Lightweight LAN Arena + Mobile QR PWA only (~45 MB RAM)
+.\make.cmd check-site       # Dry-run verify companion website KPIs, 49 DOM IDs & figures
+.\make.cmd publish-site     # Sync assets, validate, commit & push trust-fed-website
 ```
 
 ### Ubuntu 22.04 Live Testbed (`make`)
@@ -67,7 +78,8 @@ TrustFed-SDN/
 ├── trustfed/          # Core ML, FL, Adaptive DP, Robust Agg & 48-bit Verifiable SecAgg
 ├── testbed/           # Ubuntu L1 namespaces, OVS mitigator, OS-Ken 3.0.1 apps & HTTP RPC
 ├── sim/               # Multi-seed simulation experiment runners
-├── scripts/           # Step 01-09 CLI pipelines + ISO/IEC 18004 QR generator (make_qr.py)
+├── demo/              # Desktop Control Hub (/hub), Studio (/), LAN Arena (/arena) & PWA
+├── scripts/           # Step 01-09 CLI pipelines, v2 verifiers, QR & publish_website.py
 ├── tests/             # Unit, integration, crypto, live-testbed & release pytest suites
 ├── configs/           # Reproducible YAML experiment configurations
 ├── docs/              # Architecture, reproduction guide, final audit, deviations & checklists
@@ -84,7 +96,7 @@ TrustFed-SDN/
 - **System Design & Threat Model:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - **Step-by-Step Reproducibility Guide:** [`docs/REPRODUCE.md`](docs/REPRODUCE.md)
 - **Final Release & Consistency Audit:** [`docs/FINAL_AUDIT.md`](docs/FINAL_AUDIT.md)
-- **Documented Deviations Log (`DEV-001`–`DEV-004`):** [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md)
+- **Documented Deviations Log (`DEV-001`–`DEV-010`):** [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md)
 - **Live Interactive Monograph:** [`https://trustfed.naimurrashid.dev/`](https://trustfed.naimurrashid.dev/) (companion repo `07_Website/trustfed-sdn-site/`)
 
 ---
@@ -94,9 +106,9 @@ TrustFed-SDN/
 Released under the [MIT License](LICENSE). If you build upon this codebase, evaluation suite, or live SDN controller integration, please cite [`CITATION.cff`](CITATION.cff):
 
 ```bibtex
-@misc{bhowmik2026trustfedsdn,
+@misc{rashid2026trustfedsdn,
   title        = {TrustFed-SDN: Privacy-Preserving and Verifiable Federated Learning for Multi-Tenant SDN Security},
-  author       = {Bhowmik, Pritom Kumar and Rashid, MD Naimur and Das, Saurav Chandra},
+  author       = {Rashid, MD Naimur and Bhowmik, Pritom Kumar and Das, Saurav Chandra},
   year         = {2026},
   month        = nov,
   institution  = {Department of IoT and Robotics Engineering, University of Frontier Technology, Bangladesh},

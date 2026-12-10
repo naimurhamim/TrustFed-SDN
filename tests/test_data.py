@@ -234,3 +234,86 @@ def test_processed_artifacts_exist_when_step01_has_run() -> None:
         assert lc["train_val_overlap"] == 0, f"Leakage in {ds_name}"
         assert lc["train_test_overlap"] == 0, f"Leakage in {ds_name}"
         assert lc["val_test_overlap"] == 0, f"Leakage in {ds_name}"
+
+
+def test_temporal_sequence_dataset_leakage_free_and_locked_targets() -> None:
+    """Verify M-01 builder prevents split/group leaks, fits train-only scaler, and locks W."""
+    from trustfed.data import build_temporal_sequence_dataset
+
+    rng = np.random.default_rng(7)
+    rows = []
+    hosts = ["10.0.0.10", "10.0.0.20", "10.0.0.30"]
+    for h_idx, dst in enumerate(hosts):
+        for t_step in range(80):
+            # Intentionally create larger val/test values to detect scaler leakage if it occurred
+            shift = 100.0 if t_step >= 56 else 0.0
+            is_atk = (t_step % 3) == 0
+            rows.append(
+                {
+                    "Src IP": f"192.168.1.{1 + (t_step % 4)}",
+                    "Dst IP": dst,
+                    "Timestamp": (
+                        f"2026-01-01 00:{h_idx * 2 + (t_step // 60):02d}:{t_step % 60:02d}"
+                    ),
+                    "f1": float(rng.normal(shift + (10.0 if is_atk else -10.0), 1.0)),
+                    "f2": float(rng.normal(shift + (5.0 if is_atk else -5.0), 1.0)),
+                    "f3": float(rng.normal(h_idx, 0.5)),
+                    "Label": "DDoS" if is_atk else "Normal",
+                }
+            )
+    raw_df = pd.DataFrame(rows)
+    # Shuffle row order before calling builder to verify chronological timestamp sort works
+    raw_df = raw_df.sample(frac=1.0, random_state=11).reset_index(drop=True)
+
+    b4 = build_temporal_sequence_dataset(
+        "insdn",
+        group_by="dst_ip",
+        window_size=4,
+        max_window_lock=8,
+        selected_features=["f1", "f2", "f3"],
+        raw_df=raw_df,
+    )
+    b8 = build_temporal_sequence_dataset(
+        "insdn",
+        group_by="dst_ip",
+        window_size=8,
+        max_window_lock=8,
+        selected_features=["f1", "f2", "f3"],
+        raw_df=raw_df,
+    )
+
+    assert b4.leakage_audit["metadata_features_included"] is False
+    assert b4.leakage_audit["scaler_fitted_on"] == "train_slice_only"
+    assert b4.leakage_audit["train"]["all_windows_within_split"] is True
+    assert b4.leakage_audit["val"]["all_windows_within_split"] is True
+    assert b4.leakage_audit["test"]["all_windows_within_split"] is True
+    assert b4.leakage_audit["train"]["all_windows_within_group"] is True
+
+    # W=4 and W=8 share the exact same target end indices
+    assert np.array_equal(b4.train_end_idx, b8.train_end_idx)
+    assert np.array_equal(b4.val_end_idx, b8.val_end_idx)
+    assert np.array_equal(b4.test_end_idx, b8.test_end_idx)
+
+    # Zero index intersection of any window elements across splits
+    def _all_member_rows(ends: np.ndarray, w: int) -> set[int]:
+        out: set[int] = set()
+        for e in ends.tolist():
+            out.update(range(e - w + 1, e + 1))
+        return out
+
+    s_tr = _all_member_rows(b8.train_end_idx, 8)
+    s_va = _all_member_rows(b8.val_end_idx, 8)
+    s_te = _all_member_rows(b8.test_end_idx, 8)
+    assert len(s_tr & s_va) == 0
+    assert len(s_tr & s_te) == 0
+    assert len(s_va & s_te) == 0
+
+    X_w1 = b4.gather_windows(b4.test_end_idx, window_size=1, squeeze_single=True)
+    X_w4 = b4.gather_windows(b4.test_end_idx, window_size=4)
+    X_w8 = b8.gather_windows(b8.test_end_idx, window_size=8)
+    assert X_w1.shape == (len(b4.test_end_idx), 3)
+    assert X_w4.shape == (len(b4.test_end_idx), 4, 3)
+    assert X_w8.shape == (len(b4.test_end_idx), 8, 3)
+    assert np.allclose(X_w4[:, -1, :], X_w1)
+    # Test set had +100 shift; since scaler fit on train only, scaled test mean must be >> 10
+    assert float(X_w1[:, 0].mean()) > 10.0

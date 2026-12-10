@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 import torch
 import yaml
 
 from trustfed.aggregation import SecureAggregator, build_aggregator
 from trustfed.fl.aggregator import ClientUpdate
+from trustfed.verify import create_local_tenant_agents
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,6 +21,8 @@ def test_secure_robust_aggregator_filters_malicious_and_verifies() -> None:
     agg = build_aggregator("secure_robust", scale_bits=20, seed=7)
     assert isinstance(agg, SecureAggregator)
     assert agg.robust_screening is True
+    assert agg.insecure_deterministic_keys is False
+    assert agg.has_private_keys is False
 
     torch.manual_seed(42)
     global_w = torch.zeros(128, dtype=torch.float32)
@@ -51,10 +55,19 @@ def test_secure_robust_aggregator_filters_malicious_and_verifies() -> None:
         )
     )
 
-    res1 = agg.aggregate(global_w, updates)
+    with pytest.raises(RuntimeError, match="never generates or stores"):
+        agg.aggregate(global_w, updates)
+
+    agents, registry = create_local_tenant_agents([u.client_id for u in updates])
+    agg.set_registry(registry)
+
+    res1 = agg.aggregate(global_w, updates, client_agents=agents)
     assert "tenant_05" in res1.rejected_clients
     assert len(res1.accepted_clients) == 4
     assert res1.metadata["verified"] is True
+    assert res1.metadata["screening_mode"] == "two_server_2pc_beaver"
+    assert res1.metadata["screen_consistency_max_diff"] < 1e-3
+    assert agg.has_private_keys is False
     assert torch.mean(res1.new_global_flat_params).item() > 0.03
 
     # Round 2 with active subset registered in first round must also verify cleanly
@@ -71,9 +84,58 @@ def test_secure_robust_aggregator_filters_malicious_and_verifies() -> None:
         )
         for u in updates
     ]
-    res2 = agg.aggregate(res1.new_global_flat_params, updates_r2)
+    res2 = agg.aggregate(res1.new_global_flat_params, updates_r2, client_agents=agents)
     assert "tenant_05" in res2.rejected_clients
     assert res2.metadata["verified"] is True
+    assert agg.has_private_keys is False
+
+
+@pytest.mark.parametrize("attack_type", ["scaling", "label_flip_opposing"])
+@pytest.mark.parametrize("num_tenants", [3, 10])
+def test_l01_two_server_rejects_scaling_and_label_flip_outliers(
+    num_tenants: int,
+    attack_type: str,
+) -> None:
+    """Confirm 2PC screening achieves 100% malicious rejection & 0% false rejection."""
+    torch.manual_seed(100 + num_tenants)
+    dim = 1024
+    global_w = torch.zeros(dim, dtype=torch.float32)
+    honest_dir = torch.randn(dim, dtype=torch.float32)
+    honest_dir = honest_dir / torch.linalg.vector_norm(honest_dir) * 0.25
+
+    n_mal = 1 if num_tenants == 3 else 2
+    client_ids = [f"tenant_{i:02d}" for i in range(num_tenants)]
+    mal_set = set(client_ids[-n_mal:])
+    agents, registry = create_local_tenant_agents(client_ids)
+
+    updates = []
+    for cid in client_ids:
+        noise = 0.015 * torch.randn(dim, dtype=torch.float32)
+        if cid in mal_set:
+            if attack_type == "scaling":
+                delta = -10.0 * honest_dir + noise
+            else:
+                delta = -1.0 * honest_dir + noise
+        else:
+            delta = honest_dir + noise
+        updates.append(
+            ClientUpdate(
+                client_id=cid,
+                flat_params=global_w + delta,
+                flat_delta=delta,
+                num_samples=400,
+                train_loss=0.3,
+                local_train_time_sec=0.01,
+                upload_bytes=24 + 4 * dim,
+                round_idx=1,
+            )
+        )
+
+    agg = build_aggregator("secure_robust", scale_bits=20, registry=registry)
+    res = agg.aggregate(global_w, updates, client_agents=agents)
+    assert set(res.rejected_clients) == mal_set
+    assert set(res.accepted_clients) == set(client_ids) - mal_set
+    assert res.metadata["verified"] is True
 
 
 def test_final_experiment_configs_valid() -> None:
@@ -186,3 +248,28 @@ def test_step10_qr_docs_site_and_release() -> None:
         site_kn_text = site_kn_path.read_text(encoding="utf-8")
         assert site_kn_text == final_kn_text
         assert json.loads(site_kn_text) == final_kn
+
+
+def test_sync_website_numbers_detects_drift_and_repairs(tmp_path: Path) -> None:
+    """Verify website key_numbers sync detects drift, repairs it, and matches real site."""
+    from scripts.sync_website_numbers import DEFAULT_DST, sync_key_numbers
+
+    src = tmp_path / "src.json"
+    dst = tmp_path / "site" / "data" / "key_numbers.json"
+    src.write_text('{"r4_f1_pct": 76.04}\n', encoding="utf-8")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text('{"r4_f1_pct": 99.13}\n', encoding="utf-8")
+
+    ok_before, _ = sync_key_numbers(src, dst, check_only=True)
+    assert ok_before is False
+
+    synced, _ = sync_key_numbers(src, dst, check_only=False)
+    assert synced is True
+
+    ok_after, _ = sync_key_numbers(src, dst, check_only=True)
+    assert ok_after is True
+    assert dst.read_text(encoding="utf-8") == src.read_text(encoding="utf-8")
+
+    if DEFAULT_DST.parent.exists():
+        real_ok, real_msg = sync_key_numbers(check_only=True)
+        assert real_ok is True, real_msg

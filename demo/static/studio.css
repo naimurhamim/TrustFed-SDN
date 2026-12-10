@@ -156,6 +156,18 @@ button { font-family: inherit; }
   color: var(--btn-primary-text);
 }
 
+.switch-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+}
+.switch-link:hover {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
 .pill-btn, .icon-btn {
   display: inline-flex;
   align-items: center;

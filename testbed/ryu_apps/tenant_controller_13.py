@@ -60,6 +60,16 @@ class TenantController13(app_manager.OSKenApp):  # type: ignore[misc]
         self.blocklist_path = os.environ.get("TENANT_BLOCKLIST_JSON", "")
         self.poll_interval_sec = float(os.environ.get("TENANT_STATS_POLL_SEC", "2.0"))
         self.installed_blocks: set[str] = set()
+        self.anti_spoof_enabled = os.environ.get("TENANT_ANTI_SPOOF", "1") != "0"
+        self.rate_limit_enabled = os.environ.get("TENANT_RATE_LIMIT", "1") != "0"
+        self.max_fwd_rules = max(16, int(os.environ.get("TENANT_MAX_FWD_RULES", "512")))
+        pktin_rate = float(os.environ.get("TENANT_PKTIN_RATE_PPS", "200"))
+        pktin_burst = float(os.environ.get("TENANT_PKTIN_BURST", "100"))
+        from testbed.ryu_apps.model_deploy import AntiSpoofingGuard, PortPacketInRateLimiter
+
+        self.anti_spoofing = AntiSpoofingGuard()
+        self.pktin_limiter = PortPacketInRateLimiter(rate_pps=pktin_rate, burst=pktin_burst)
+        self._fwd_flow_count: dict[int, int] = {}
         self.monitor_thread = hub.spawn(self._monitor_loop)
 
     @set_ev_cls(ofp_event.EventOFPSwitchFeatures, CONFIG_DISPATCHER)  # type: ignore[misc]
@@ -105,19 +115,33 @@ class TenantController13(app_manager.OSKenApp):  # type: ignore[misc]
         ipv4_src: str,
         priority: int = 300,
         idle_timeout: int = 120,
+        hard_timeout: int = 0,
+        eth_src: str | None = None,
+        in_port: int | None = None,
     ) -> None:
-        """Install an OpenFlow 1.3 drop rule for a flagged malicious source IP."""
+        """Install an OpenFlow 1.3 drop rule optionally bound to `(eth_src, in_port)`."""
         parser = datapath.ofproto_parser
-        match = parser.OFPMatch(eth_type=ether_types.ETH_TYPE_IP, ipv4_src=ipv4_src)
+        match_kwargs: dict[str, Any] = {
+            "eth_type": ether_types.ETH_TYPE_IP,
+            "ipv4_src": ipv4_src,
+        }
+        if eth_src:
+            match_kwargs["eth_src"] = eth_src.lower()
+        if in_port is not None:
+            match_kwargs["in_port"] = int(in_port)
+        match = parser.OFPMatch(**match_kwargs)
         mod = parser.OFPFlowMod(
             datapath=datapath,
             priority=priority,
             idle_timeout=idle_timeout,
+            hard_timeout=hard_timeout,
             match=match,
             instructions=[],
         )
         datapath.send_msg(mod)
-        self.installed_blocks.add(f"{datapath.id}:{ipv4_src}")
+        self.installed_blocks.add(
+            f"{datapath.id}:{ipv4_src}:{eth_src or ''}:{in_port if in_port is not None else -1}"
+        )
 
     @set_ev_cls(ofp_event.EventOFPPacketIn, MAIN_DISPATCHER)  # type: ignore[misc]
     def packet_in_handler(self, ev: Any) -> None:
@@ -133,6 +157,10 @@ class TenantController13(app_manager.OSKenApp):  # type: ignore[misc]
         if eth.ethertype == ether_types.ETH_TYPE_LLDP:
             return
 
+        dpid = datapath.id
+        if self.rate_limit_enabled and not self.pktin_limiter.allow(dpid, in_port):
+            return
+
         ip_pkt = pkt.get_protocol(ipv4.ipv4)
         arp_pkt = pkt.get_protocol(arp.arp)
         if ip_pkt is not None and not _same_tenant_subnet(
@@ -144,7 +172,33 @@ class TenantController13(app_manager.OSKenApp):  # type: ignore[misc]
         ):
             return
 
-        dpid = datapath.id
+        if ip_pkt is not None and self.anti_spoof_enabled:
+            allowed, reason = self.anti_spoofing.validate_packet(
+                dpid=dpid, ipv4_src=ip_pkt.src, eth_src=eth.src, in_port=in_port
+            )
+            if not allowed:
+                self.install_mitigation_drop_rule(
+                    datapath,
+                    ipv4_src=ip_pkt.src,
+                    priority=350,
+                    idle_timeout=30,
+                    hard_timeout=60,
+                    eth_src=eth.src,
+                    in_port=in_port,
+                )
+                self._append_stat_record(
+                    {
+                        "type": "spoof_drop",
+                        "timestamp": time.time(),
+                        "dpid": dpid,
+                        "in_port": int(in_port),
+                        "eth_src": eth.src,
+                        "ipv4_src": ip_pkt.src,
+                        "reason": reason,
+                    }
+                )
+                return
+
         self.mac_to_port.setdefault(dpid, {})
         self.mac_to_port[dpid][eth.src] = in_port
         out_port = self.mac_to_port[dpid].get(eth.dst, ofproto.OFPP_FLOOD)
@@ -152,7 +206,8 @@ class TenantController13(app_manager.OSKenApp):  # type: ignore[misc]
 
         if out_port != ofproto.OFPP_FLOOD:
             inst = [parser.OFPInstructionActions(ofproto.OFPIT_APPLY_ACTIONS, actions)]
-            if ip_pkt is not None:
+            cur_fwd = self._fwd_flow_count.get(dpid, 0)
+            if ip_pkt is not None and cur_fwd < self.max_fwd_rules:
                 tcp_pkt = pkt.get_protocol(tcp.tcp)
                 udp_pkt = pkt.get_protocol(udp.udp)
                 if tcp_pkt is not None:
@@ -193,6 +248,7 @@ class TenantController13(app_manager.OSKenApp):  # type: ignore[misc]
                         instructions=inst,
                     )
                 )
+                self._fwd_flow_count[dpid] = cur_fwd + 1
             elif arp_pkt is not None:
                 match = parser.OFPMatch(
                     in_port=in_port,
@@ -245,13 +301,20 @@ class TenantController13(app_manager.OSKenApp):  # type: ignore[misc]
             return
         for entry in items:
             src_ip = str(entry.get("ipv4_src", ""))
-            key = f"{dpid}:{src_ip}"
+            eth_src = entry.get("eth_src")
+            in_port = entry.get("in_port")
+            key = (
+                f"{dpid}:{src_ip}:{eth_src or ''}:" f"{int(in_port) if in_port is not None else -1}"
+            )
             if src_ip and key not in self.installed_blocks:
                 self.install_mitigation_drop_rule(
                     datapath,
                     ipv4_src=src_ip,
                     priority=int(entry.get("priority", 300)),
                     idle_timeout=int(entry.get("idle_timeout", 120)),
+                    hard_timeout=int(entry.get("hard_timeout", 0)),
+                    eth_src=str(eth_src) if eth_src else None,
+                    in_port=int(in_port) if in_port is not None else None,
                 )
 
     def _append_stat_record(self, record: dict[str, Any]) -> None:
@@ -279,8 +342,16 @@ class TenantController13(app_manager.OSKenApp):  # type: ignore[misc]
                     "match": {k: str(v) for k, v in stat.match.items()},
                 }
             )
+        self._fwd_flow_count[dpid] = len(flows)
         self._append_stat_record(
-            {"type": "flow_stats", "timestamp": ts, "dpid": dpid, "flows": flows}
+            {
+                "type": "flow_stats",
+                "timestamp": ts,
+                "dpid": dpid,
+                "flows": flows,
+                "spoofed_dropped_total": int(self.anti_spoofing.spoofed_dropped),
+                "pktin_rate_limited_total": int(self.pktin_limiter.total_dropped),
+            }
         )
 
     @set_ev_cls(ofp_event.EventOFPPortStatsReply, MAIN_DISPATCHER)  # type: ignore[misc]

@@ -5,21 +5,29 @@ from __future__ import annotations
 import numpy as np
 import torch
 
+from trustfed.aggregation import SecureAggregator
+from trustfed.fl import FLServer
 from trustfed.models import build_model
 from trustfed.privacy import (
     DPConfig,
     DPFLClient,
+    DPStandardScaler,
     RDPAccountant,
     add_gaussian_noise,
     allocate_budgets,
     calibrate_noise_multiplier,
     clip_and_sum_per_sample_grads,
+    compute_data_driven_sensitivity_scores,
     compute_epsilon,
     compute_per_sample_grads,
     compute_sensitivity_scores,
+    evaluate_gradient_inversion_defenses,
     evaluate_membership_inference,
     functional_gru_forward,
+    run_lira_attack,
+    train_shadow_classifier,
 )
+from trustfed.verify import create_local_tenant_agents
 
 
 def test_rdp_accountant_monotonicity_and_calibration() -> None:
@@ -192,3 +200,221 @@ def test_dp_fl_client_and_mia_evaluation() -> None:
     )
     assert 0.5 <= mia_res["mia_auc"] <= 1.0
     assert 0.5 <= mia_res["mia_accuracy"] <= 1.0
+
+
+def test_p02_dp_scaler_and_end_to_end_accountant_composition() -> None:
+    """Verify DPStandardScaler moments are bounded, finite, and compose cleanly with DPFLClient."""
+    rng = np.random.default_rng(19)
+    raw_t1 = rng.exponential(scale=5000.0, size=(600, 8)).astype(np.float64)
+    raw_t1[:, 0] -= 1e4
+    raw_t2 = rng.exponential(scale=8000.0, size=(700, 8)).astype(np.float64)
+    raw_t2[:, 1] += 1e6
+
+    acc_single = RDPAccountant()
+    scaler_s = DPStandardScaler(epsilon_scaler=0.25, clip_bound=20.0, seed=1).fit_dp(
+        raw_t1, accountant=acc_single
+    )
+    assert acc_single.steps == 3
+    assert 0.0 < scaler_s.epsilon_spent_ <= 0.25 + 1e-3
+    x_s = scaler_s.transform(raw_t1)
+    assert np.isfinite(x_s).all()
+
+    accs = {"t1": RDPAccountant(), "t2": RDPAccountant()}
+    fed_scaler = DPStandardScaler.fit_federated_dp(
+        {"t1": raw_t1, "t2": raw_t2},
+        accountants=accs,
+        epsilon_scaler=0.25,
+        clip_bound=20.0,
+        seed=5,
+    )
+    assert accs["t1"].steps == 3 and accs["t2"].steps == 3
+    assert np.isfinite(fed_scaler.transform(raw_t1)).all()
+
+    y_tr = (raw_t1[:, 0] > np.median(raw_t1[:, 0])).astype(np.int64)
+    model = build_model(
+        "gru",
+        input_dim=8,
+        num_classes=2,
+        hidden_dim=16,
+        num_layers=1,
+        dropout=0.0,
+        seq_mode="single_step",
+        num_chunks=1,
+    )
+    dp_cfg = DPConfig(
+        target_epsilon=4.0,
+        delta=1e-5,
+        max_grad_norm=1.0,
+        expected_batch_size=64,
+        steps_per_round=2,
+    )
+    client = DPFLClient(
+        client_id="t1",
+        client_index=0,
+        model=model,
+        X_train=fed_scaler.transform(raw_t1),
+        y_train=y_tr,
+        dp_config=dp_cfg,
+        rounds=3,
+        local_epochs=1,
+        device=torch.device("cpu"),
+        initial_accountant=accs["t1"],
+    )
+    assert client.planned_steps == 6
+    init_flat = model.get_flat_params()
+    for r in range(1, 4):
+        client.local_train(init_flat, round_idx=r, lr=1e-3, seed=r)
+    assert client.accountant.steps == 9  # 3 scaler + 6 DP-SGD steps
+    assert client.epsilon_spent <= 4.0 + 1e-2
+
+
+def test_l03_steps_per_round_and_server_momentum() -> None:
+    """Verify server_momentum + DPFLClient(steps_per_round) compose cleanly with R4."""
+    rng = np.random.default_rng(23)
+    cids = ["c0", "c1", "c2"]
+    agents, registry = create_local_tenant_agents(cids)
+    clients = []
+    for idx, cid in enumerate(cids):
+        X = rng.normal(size=(128, 6)).astype(np.float32)
+        y = (X[:, 0] > 0.0).astype(np.int64)
+        X[y == 1] += 1.5
+        cm = build_model(
+            "gru",
+            input_dim=6,
+            num_classes=2,
+            hidden_dim=16,
+            num_layers=1,
+            dropout=0.0,
+            seq_mode="single_step",
+            num_chunks=1,
+        )
+        dp_cfg = DPConfig(
+            target_epsilon=4.0,
+            delta=1e-5,
+            max_grad_norm=1.0,
+            expected_batch_size=32,
+            steps_per_round=2,
+        )
+        c = DPFLClient(
+            cid,
+            idx,
+            cm,
+            X,
+            y,
+            dp_config=dp_cfg,
+            rounds=2,
+            local_epochs=1,
+            X_test=X,
+            y_test=y,
+            device=torch.device("cpu"),
+        )
+        c._crypto_agent = agents[cid]
+        clients.append(c)
+
+    agg = SecureAggregator(robust_screening=True, registry=registry)
+    g_model = build_model(
+        "gru",
+        input_dim=6,
+        num_classes=2,
+        hidden_dim=16,
+        num_layers=1,
+        dropout=0.0,
+        seq_mode="single_step",
+        num_chunks=1,
+    )
+    server = FLServer(
+        g_model,
+        clients,
+        aggregator=agg,
+        X_test=clients[0].X_test,
+        y_test=clients[0].y_test,
+        device=torch.device("cpu"),
+        server_momentum=0.5,
+    )
+    hist = server.fit(rounds=2, local_epochs=1, batch_size=32, lr=5e-3, seed=0)
+    assert hist["rounds"] == 2
+    assert all(c.accountant.steps == 4 for c in clients)
+    assert agg.last_verdict is not None and agg.last_verdict.ok is True
+
+
+def test_p03_lira_and_gradient_inversion_attacks() -> None:
+    """Verify LiRA shadow attack and DLG gradient inversion execute and rank defenses."""
+    rng = np.random.default_rng(101)
+    X_pool = rng.normal(0.0, 0.8, size=(80, 6)).astype(np.float32)
+    y_pool = (X_pool[:, 0] + 0.7 * X_pool[:, 1] > 0.0).astype(np.int64)
+    member_mask = np.zeros(80, dtype=bool)
+    member_mask[:40] = True
+
+    def _mk() -> torch.nn.Module:
+        return build_model(
+            "gru",
+            input_dim=6,
+            num_classes=2,
+            hidden_dim=16,
+            num_layers=1,
+            dropout=0.0,
+            seq_mode="single_step",
+            num_chunks=1,
+        )
+
+    target = train_shadow_classifier(
+        _mk,
+        X_pool[member_mask],
+        y_pool[member_mask],
+        epochs=8,
+        batch_size=16,
+        lr=5e-3,
+        seed=7,
+        device=torch.device("cpu"),
+    )
+    lira = run_lira_attack(
+        _mk,
+        target,
+        X_pool,
+        y_pool,
+        member_mask,
+        num_shadow_models=6,
+        shadow_epochs=8,
+        shadow_batch_size=16,
+        shadow_lr=5e-3,
+        seed=11,
+        device=torch.device("cpu"),
+    )
+    assert lira["num_shadow_models"] == 6
+    assert 0.0 <= lira["lira_auc"] <= 1.0
+    assert 0.0 <= lira["tpr_at_0_1pct_fpr"] <= 1.0
+    assert 0.0 <= lira["tpr_at_1pct_fpr"] <= 1.0
+
+    inv = evaluate_gradient_inversion_defenses(
+        _mk().to(torch.device("cpu")),
+        X_pool[:3],
+        y_pool[:3],
+        dp_sigmas=(0.0, 5.0),
+        clip_norm=1.0,
+        steps=60,
+        seed=5,
+        device=torch.device("cpu"),
+    )
+    assert (
+        inv["plaintext_no_dp"]["feature_cosine_sim_mean"]
+        > inv["secagg_masked"]["feature_cosine_sim_mean"]
+    )
+    assert inv["dp_sigma_5.0"]["reconstruction_mse_mean"] >= 0.0
+
+
+def test_p04_data_driven_sensitivity_scores_and_ordering() -> None:
+    """Verify data-driven sensitivity needs zero domain hints and protects smaller rare cohort."""
+    rng = np.random.default_rng(77)
+    labels = {
+        "alpha": np.concatenate([np.zeros(120, dtype=np.int64), np.full(80, 5, dtype=np.int64)]),
+        "beta": np.concatenate([np.zeros(900, dtype=np.int64), np.full(100, 1, dtype=np.int64)]),
+        "gamma": rng.integers(0, 3, size=3000, dtype=np.int64),
+    }
+    sens = compute_data_driven_sensitivity_scores(labels, num_classes=6)
+    for ts in sens.values():
+        assert 0.5 <= ts.score <= 1.0
+        assert ts.domain_profile == 0.0
+    assert sens["alpha"].score > sens["gamma"].score
+    alloc = allocate_budgets({k: v.score for k, v in sens.items()}, 9.0, policy="adaptive")
+    assert np.isclose(sum(alloc.values()), 9.0, atol=1e-9)
+    assert alloc["alpha"] < alloc["gamma"]

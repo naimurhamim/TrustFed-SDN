@@ -1,0 +1,92 @@
+{
+  "timestamp_utc": "2026-12-10T04:53:44.258164+00:00",
+  "total_episodes": 45,
+  "poll_intervals_sec": [
+    1.0,
+    2.0,
+    5.0
+  ],
+  "by_poll_interval": [
+    {
+      "poll_interval_sec": 1.0,
+      "episodes": 15,
+      "detection_wait_ms_mean": 703.36,
+      "detection_wait_ms_std": 193.33,
+      "inference_ms_mean": 46.33,
+      "install_ms_mean": 30.41,
+      "dataplane_enforce_ms_mean": 1387.17,
+      "e2e_ttm_ms_mean": 2167.28,
+      "e2e_ttm_ms_std": 437.12,
+      "e2e_ttm_ms_p95": 2608.4,
+      "benign_alive_pct": 100.0
+    },
+    {
+      "poll_interval_sec": 2.0,
+      "episodes": 15,
+      "detection_wait_ms_mean": 1023.1,
+      "detection_wait_ms_std": 449.27,
+      "inference_ms_mean": 42.69,
+      "install_ms_mean": 16.33,
+      "dataplane_enforce_ms_mean": 1466.79,
+      "e2e_ttm_ms_mean": 2548.91,
+      "e2e_ttm_ms_std": 590.39,
+      "e2e_ttm_ms_p95": 3431.76,
+      "benign_alive_pct": 100.0
+    },
+    {
+      "poll_interval_sec": 5.0,
+      "episodes": 15,
+      "detection_wait_ms_mean": 2513.59,
+      "detection_wait_ms_std": 1173.85,
+      "inference_ms_mean": 58.25,
+      "install_ms_mean": 17.24,
+      "dataplane_enforce_ms_mean": 1350.62,
+      "e2e_ttm_ms_mean": 3939.7,
+      "e2e_ttm_ms_std": 981.16,
+      "e2e_ttm_ms_p95": 5349.23,
+      "benign_alive_pct": 100.0
+    }
+  ],
+  "by_attack_type": [
+    {
+      "attack_type": "dos_http",
+      "episodes": 9,
+      "e2e_ttm_ms_mean": 2751.22,
+      "e2e_ttm_ms_std": 707.86,
+      "inference_ms_mean": 66.25,
+      "install_ms_mean": 0.31
+    },
+    {
+      "attack_type": "icmp_flood",
+      "episodes": 9,
+      "e2e_ttm_ms_mean": 2964.56,
+      "e2e_ttm_ms_std": 1429.72,
+      "inference_ms_mean": 29.39,
+      "install_ms_mean": 26.39
+    },
+    {
+      "attack_type": "port_scan",
+      "episodes": 9,
+      "e2e_ttm_ms_mean": 2958.98,
+      "e2e_ttm_ms_std": 1297.84,
+      "inference_ms_mean": 47.87,
+      "install_ms_mean": 50.87
+    },
+    {
+      "attack_type": "syn_flood",
+      "episodes": 9,
+      "e2e_ttm_ms_mean": 2685.18,
+      "e2e_ttm_ms_std": 773.51,
+      "inference_ms_mean": 57.02,
+      "install_ms_mean": 28.92
+    },
+    {
+      "attack_type": "udp_flood",
+      "episodes": 9,
+      "e2e_ttm_ms_mean": 3066.55,
+      "e2e_ttm_ms_std": 974.24,
+      "inference_ms_mean": 44.93,
+      "install_ms_mean": 0.14
+    }
+  ]
+}

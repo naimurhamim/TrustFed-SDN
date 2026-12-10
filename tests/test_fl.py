@@ -214,3 +214,318 @@ def test_runner_reproduces_saved_result(tmp_path: Path) -> None:
         res1["seed_runs"][0]["global_final_flat_params"],
         res2["seed_runs"][0]["global_final_flat_params"],
     )
+
+
+def _make_noniid_toy_clients_data(
+    seed: int = 11,
+) -> tuple[np.ndarray, np.ndarray, list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]]:
+    rng = np.random.default_rng(seed)
+    shards = []
+    X_all, y_all = [], []
+    # Covariate shift across clients while remaining globally separable (>0.85 global F1)
+    for _k, shift in enumerate([-0.6, 0.0, 0.6]):
+        c_shift = np.array(
+            [shift, -shift, shift * 0.5, -shift * 0.5, 0.0, 0.0, shift, -shift],
+            dtype=np.float32,
+        )
+        X0 = rng.normal(loc=-1.2, scale=0.55, size=(60, 8)).astype(np.float32) + c_shift
+        X1 = rng.normal(loc=1.2, scale=0.55, size=(60, 8)).astype(np.float32) + c_shift
+        X_k = np.vstack([X0, X1])
+        y_k = np.array([0] * 60 + [1] * 60, dtype=np.int64)
+        perm = rng.permutation(len(X_k))
+        X_k, y_k = X_k[perm], y_k[perm]
+        shards.append((X_k[:90], y_k[:90], X_k[90:], y_k[90:]))
+        X_all.append(X_k[90:])
+        y_all.append(y_k[90:])
+    return np.vstack(X_all), np.concatenate(y_all), shards
+
+
+def test_personalized_fl_methods_fedprox_fedadam_scaffold_ditto_fedbn() -> None:
+    """Verify FedProx, FedAdam, SCAFFOLD, Ditto, and FedBN mechanics & wire sizes."""
+    from trustfed.fl import (
+        DittoClient,
+        FedAdamAggregator,
+        FedBNAggregator,
+        FedBNClient,
+        FedProxClient,
+        SCAFFOLDClient,
+        SCAFFOLDServer,
+        evaluate_personalized_cohort,
+        get_norm_param_mask,
+    )
+
+    cpu = torch.device("cpu")
+    X_te, y_te, shards = _make_noniid_toy_clients_data()
+
+    def _build_gru(norm_type: str = "layernorm") -> torch.nn.Module:
+        set_all_seeds(0)
+        return build_model(
+            "gru",
+            input_dim=8,
+            num_classes=2,
+            hidden_dim=24,
+            num_layers=1,
+            dropout=0.0,
+            seq_mode="single_step",
+            norm_type=norm_type,
+        ).to(cpu)
+
+    # 1. FedProx + FedAdam
+    g_prox = _build_gru()
+    c_prox = [
+        FedProxClient(
+            f"t_{i}", i, _build_gru(), xtr, ytr, X_test=xte, y_test=yte, device=cpu, prox_mu=0.05
+        )
+        for i, (xtr, ytr, xte, yte) in enumerate(shards)
+    ]
+    srv_adam = FLServer(
+        g_prox,
+        c_prox,
+        aggregator=FedAdamAggregator(server_lr=0.05, tau=1e-2),
+        X_test=X_te,
+        y_test=y_te,
+        device=cpu,
+    )
+    res_adam = srv_adam.fit(rounds=6, local_epochs=2, batch_size=32, lr=5e-3, seed=0)
+    assert res_adam["final_metrics"]["f1_macro"] > 0.70
+
+    # 2. SCAFFOLD (SGD + Option II control variates)
+    g_scaf = _build_gru()
+    c_scaf = [
+        SCAFFOLDClient(f"t_{i}", i, _build_gru(), xtr, ytr, X_test=xte, y_test=yte, device=cpu)
+        for i, (xtr, ytr, xte, yte) in enumerate(shards)
+    ]
+    srv_scaf = SCAFFOLDServer(g_scaf, c_scaf, X_test=X_te, y_test=y_te, device=cpu)
+    res_scaf = srv_scaf.fit(rounds=5, local_epochs=2, batch_size=32, lr=0.05, seed=0)
+    assert not torch.allclose(srv_scaf.server_control, torch.zeros_like(srv_scaf.server_control))
+    assert res_scaf["final_metrics"]["f1_macro"] > 0.70
+    # Upload carries w + delta_c (2x full parameter payload)
+    expected_w_bytes = 24 + 4 * g_scaf.count_parameters()
+    assert res_scaf["bytes_per_round"] == 3 * 2 * (2 * expected_w_bytes)
+
+    # 3. Ditto personalized models stay private & specialize per tenant
+    g_dit = _build_gru()
+    c_dit = [
+        DittoClient(
+            f"t_{i}",
+            i,
+            _build_gru(),
+            xtr,
+            ytr,
+            X_test=xte,
+            y_test=yte,
+            device=cpu,
+            ditto_lambda=0.05,
+            personal_epochs=2,
+        )
+        for i, (xtr, ytr, xte, yte) in enumerate(shards)
+    ]
+    srv_dit = FLServer(g_dit, c_dit, X_test=X_te, y_test=y_te, device=cpu)
+    res_dit = srv_dit.fit(rounds=5, local_epochs=2, batch_size=32, lr=5e-3, seed=0)
+    assert res_dit["bytes_per_round"] == 3 * 2 * expected_w_bytes
+    assert not torch.equal(
+        c_dit[0].personal_model.get_flat_params(), c_dit[1].personal_model.get_flat_params()
+    )
+    pers_dit = evaluate_personalized_cohort(srv_dit)
+    assert pers_dit["personalized_tenant_f1_mean"] >= 0.75
+
+    # 4. FedBN keeps norm params local and strictly reduces upload bytes
+    g_bn = _build_gru(norm_type="batchnorm")
+    norm_mask = get_norm_param_mask(g_bn)
+    assert int(norm_mask.sum().item()) > 0
+    c_bn = [
+        FedBNClient(
+            f"t_{i}",
+            i,
+            _build_gru(norm_type="batchnorm"),
+            xtr,
+            ytr,
+            X_test=xte,
+            y_test=yte,
+            device=cpu,
+        )
+        for i, (xtr, ytr, xte, yte) in enumerate(shards)
+    ]
+    srv_bn = FLServer(
+        g_bn,
+        c_bn,
+        aggregator=FedBNAggregator(norm_mask=norm_mask),
+        X_test=X_te,
+        y_test=y_te,
+        device=cpu,
+    )
+    res_bn = srv_bn.fit(rounds=4, local_epochs=2, batch_size=32, lr=5e-3, seed=0)
+    # Norm parameters remain identical on global model & strictly smaller wire bytes
+    assert res_bn["final_metrics"]["upload_bytes"] < 3 * expected_w_bytes
+    assert not torch.equal(c_bn[0].local_norm_params, c_bn[1].local_norm_params)
+    pers_bn = evaluate_personalized_cohort(srv_bn)
+    assert pers_bn["personalized_tenant_f1_mean"] >= 0.70
+
+
+def test_personalized_fl_dp_and_secagg_compatibility() -> None:
+    """Verify DP-SGD + SecAgg compose with FedProx, FedAdam, Ditto, FedBN-LN, and SCAFFOLD."""
+    from trustfed.aggregation import SecureAggregator
+    from trustfed.fl import (
+        FedAdamAggregator,
+        FedBNAggregator,
+        SCAFFOLDServer,
+        evaluate_personalized_cohort,
+        get_norm_param_mask,
+    )
+    from trustfed.privacy import (
+        DPConfig,
+        DPDittoClient,
+        DPFedBNClient,
+        DPFedProxClient,
+        DPSCAFFOLDClient,
+    )
+
+    cpu = torch.device("cpu")
+    X_te, y_te, shards = _make_noniid_toy_clients_data(seed=99)
+    dp_cfg = DPConfig(
+        target_epsilon=5.0,
+        delta=1e-5,
+        max_grad_norm=1.0,
+        expected_batch_size=32,
+        steps_per_round=2,
+    )
+
+    def _m(norm_type: str = "layernorm") -> torch.nn.Module:
+        set_all_seeds(0)
+        return build_model(
+            "gru",
+            input_dim=8,
+            num_classes=2,
+            hidden_dim=16,
+            num_layers=1,
+            dropout=0.0,
+            seq_mode="single_step",
+            norm_type=norm_type,
+        ).to(cpu)
+
+    # BatchNorm under DP must be rejected
+    with pytest.raises(ValueError, match="BatchNorm"):
+        DPFedBNClient(
+            "t_0",
+            0,
+            _m("batchnorm"),
+            shards[0][0],
+            shards[0][1],
+            dp_config=dp_cfg,
+            rounds=2,
+            local_epochs=1,
+            device=cpu,
+        )
+
+    # DP + FedProx + FedAdam(SecureAggregator)
+    c_dp_prox = [
+        DPFedProxClient(
+            f"t_{i}",
+            i,
+            _m(),
+            xtr,
+            ytr,
+            dp_config=dp_cfg,
+            rounds=2,
+            local_epochs=1,
+            X_test=xte,
+            y_test=yte,
+            device=cpu,
+            prox_mu=0.01,
+        )
+        for i, (xtr, ytr, xte, yte) in enumerate(shards)
+    ]
+    sec1 = SecureAggregator(scale_bits=18, verify_on_aggregate=True, raise_on_tamper=True)
+    srv1 = FLServer(
+        _m(),
+        c_dp_prox,
+        aggregator=FedAdamAggregator(server_lr=0.01, inner_aggregator=sec1),
+        X_test=X_te,
+        y_test=y_te,
+        device=cpu,
+    )
+    srv1.fit(rounds=2, local_epochs=1, batch_size=32, lr=5e-3, seed=0)
+    assert sec1.last_verdict is not None and sec1.last_verdict.ok is True
+    assert all(0.0 < c.epsilon_spent <= 5.05 for c in c_dp_prox)
+
+    # DP + Ditto + SecureAggregator
+    c_dp_ditto = [
+        DPDittoClient(
+            f"t_{i}",
+            i,
+            _m(),
+            xtr,
+            ytr,
+            dp_config=dp_cfg,
+            rounds=2,
+            local_epochs=1,
+            X_test=xte,
+            y_test=yte,
+            device=cpu,
+            ditto_lambda=0.1,
+            personal_epochs=1,
+        )
+        for i, (xtr, ytr, xte, yte) in enumerate(shards)
+    ]
+    sec2 = SecureAggregator(scale_bits=18, verify_on_aggregate=True, raise_on_tamper=True)
+    srv2 = FLServer(_m(), c_dp_ditto, aggregator=sec2, X_test=X_te, y_test=y_te, device=cpu)
+    srv2.fit(rounds=2, local_epochs=1, batch_size=32, lr=5e-3, seed=0)
+    assert sec2.last_verdict is not None and sec2.last_verdict.ok is True
+    assert evaluate_personalized_cohort(srv2)["personalized_tenant_f1_mean"] > 0.40
+
+    # DP + FedBN(LayerNorm) + SecureAggregator
+    g_ln = _m("layernorm")
+    norm_mask = get_norm_param_mask(g_ln)
+    c_dp_bn = [
+        DPFedBNClient(
+            f"t_{i}",
+            i,
+            _m("layernorm"),
+            xtr,
+            ytr,
+            dp_config=dp_cfg,
+            rounds=2,
+            local_epochs=1,
+            X_test=xte,
+            y_test=yte,
+            device=cpu,
+        )
+        for i, (xtr, ytr, xte, yte) in enumerate(shards)
+    ]
+    sec3 = SecureAggregator(scale_bits=18, verify_on_aggregate=True, raise_on_tamper=True)
+    srv3 = FLServer(
+        g_ln,
+        c_dp_bn,
+        aggregator=FedBNAggregator(norm_mask=norm_mask, inner_aggregator=sec3),
+        X_test=X_te,
+        y_test=y_te,
+        device=cpu,
+    )
+    srv3.fit(rounds=2, local_epochs=1, batch_size=32, lr=5e-3, seed=0)
+    assert sec3.last_verdict is not None and sec3.last_verdict.ok is True
+    assert evaluate_personalized_cohort(srv3)["personalized_tenant_f1_mean"] > 0.40
+
+    # DP + SCAFFOLD + SecureAggregator
+    c_dp_scaf = [
+        DPSCAFFOLDClient(
+            f"t_{i}",
+            i,
+            _m(),
+            xtr,
+            ytr,
+            dp_config=dp_cfg,
+            rounds=2,
+            local_epochs=1,
+            X_test=xte,
+            y_test=yte,
+            device=cpu,
+        )
+        for i, (xtr, ytr, xte, yte) in enumerate(shards)
+    ]
+    sec4 = SecureAggregator(scale_bits=18, verify_on_aggregate=True, raise_on_tamper=True)
+    srv4 = SCAFFOLDServer(_m(), c_dp_scaf, aggregator=sec4, X_test=X_te, y_test=y_te, device=cpu)
+    srv4.fit(rounds=2, local_epochs=1, batch_size=32, lr=0.05, seed=0)
+    assert sec4.last_verdict is not None and sec4.last_verdict.ok is True
+    assert srv4._control_secagg is not None
+    assert srv4._control_secagg.last_verdict is not None
+    assert srv4._control_secagg.last_verdict.ok is True

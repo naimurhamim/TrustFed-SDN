@@ -1,0 +1,37 @@
+% Generated automatically by scripts/verify_step05_security_sota.py (`S-01`)
+\begin{table*}[t]
+\centering
+\caption{Adaptive \& Stealth Poisoning Attacks (Macro-F1 \% $\pm$ std across 5 seeds; 20\% and 30\% malicious tenants, $N=10$).}
+\label{tab:adaptive_attacks}
+\begin{tabular}{lllrrrrrr}
+\toprule
+Dataset & Attack & Mal. & FedAvg & TrimMean & Median & Multi-Krum & FLTrust & Clustering (Ours) \\
+\midrule
+InSDN & ALIE & 20\% & 97.99 & 97.07 & 96.38 & 93.94 & 98.20 & 97.48 \\
+InSDN & ALIE & 30\% & 97.70 & 95.18 & 94.49 & 90.89 & 98.26 & 95.40 \\
+InSDN & IPM ($\epsilon=0.5$) & 20\% & 97.32 & 89.69 & 87.61 & 93.14 & 98.22 & 96.40 \\
+InSDN & IPM ($\epsilon=0.5$) & 30\% & 91.14 & 83.20 & 85.26 & 91.21 & 98.15 & 97.03 \\
+InSDN & Min-Max & 20\% & 97.65 & 92.14 & 89.89 & 91.36 & 98.24 & 91.96 \\
+InSDN & Min-Max & 30\% & 95.14 & 91.23 & 88.77 & 87.27 & 98.16 & 92.19 \\
+InSDN & Min-Sum & 20\% & 97.43 & 90.61 & 89.01 & 89.38 & 98.20 & 94.13 \\
+InSDN & Min-Sum & 30\% & 93.03 & 87.86 & 86.13 & 80.16 & 98.16 & 90.80 \\
+InSDN & DBA (F1 / ASR) & 20\% & 98.1 / 72.8 & 98.0 / 16.7 & 96.6 / 0.2 & 96.4 / 0.0 & 98.1 / 0.1 & 97.6 / 0.2 \\
+InSDN & DBA (F1 / ASR) & 30\% & 98.0 / 60.2 & 96.6 / 59.8 & 96.9 / 39.7 & 93.7 / 0.0 & 98.3 / 20.1 & 96.6 / 43.6 \\
+InSDN & NormBounded (F1 / ASR) & 20\% & 98.0 / 80.0 & 98.0 / 93.0 & 97.0 / 76.5 & 95.7 / 59.9 & 98.2 / 63.4 & 97.8 / 99.9 \\
+InSDN & NormBounded (F1 / ASR) & 30\% & 98.0 / 99.9 & 98.0 / 100.0 & 97.8 / 100.0 & 95.7 / 80.0 & 98.2 / 100.0 & 98.0 / 100.0 \\
+\midrule
+ASEADOS & ALIE & 20\% & 72.38 & 71.42 & 72.06 & 71.77 & 70.54 & 69.88 \\
+ASEADOS & ALIE & 30\% & 69.84 & 69.64 & 69.21 & 70.32 & 73.69 & 69.43 \\
+ASEADOS & IPM ($\epsilon=0.5$) & 20\% & 69.64 & 67.97 & 68.20 & 70.05 & 67.68 & 71.60 \\
+ASEADOS & IPM ($\epsilon=0.5$) & 30\% & 65.44 & 66.74 & 66.85 & 67.29 & 70.93 & 71.82 \\
+ASEADOS & Min-Max & 20\% & 70.98 & 70.76 & 69.45 & 69.21 & 70.92 & 70.96 \\
+ASEADOS & Min-Max & 30\% & 67.90 & 68.73 & 67.48 & 66.68 & 70.90 & 69.14 \\
+ASEADOS & Min-Sum & 20\% & 71.17 & 71.36 & 67.72 & 69.31 & 70.47 & 71.01 \\
+ASEADOS & Min-Sum & 30\% & 68.26 & 68.64 & 65.07 & 66.31 & 69.77 & 69.03 \\
+ASEADOS & DBA (F1 / ASR) & 20\% & 77.8 / 100.0 & 72.5 / 100.0 & 72.6 / 100.0 & 67.7 / 69.9 & 70.1 / 100.0 & 71.2 / 80.0 \\
+ASEADOS & DBA (F1 / ASR) & 30\% & 76.2 / 100.0 & 77.5 / 100.0 & 75.0 / 100.0 & 69.5 / 36.4 & 69.4 / 100.0 & 70.1 / 100.0 \\
+ASEADOS & NormBounded (F1 / ASR) & 20\% & 76.5 / 100.0 & 70.6 / 100.0 & 73.1 / 100.0 & 71.9 / 80.0 & 72.2 / 100.0 & 70.3 / 100.0 \\
+ASEADOS & NormBounded (F1 / ASR) & 30\% & 76.8 / 100.0 & 76.1 / 100.0 & 78.2 / 100.0 & 70.1 / 100.0 & 74.8 / 100.0 & 72.0 / 100.0 \\
+\bottomrule
+\end{tabular}
+\end{table*}

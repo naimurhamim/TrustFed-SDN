@@ -47,9 +47,12 @@ class FLServer:
         y_val: np.ndarray | None = None,
         class_names: list[str] | None = None,
         device: torch.device | None = None,
+        server_momentum: float = 0.0,
     ) -> None:
         if not clients:
             raise ValueError("FLServer requires at least one FLClient.")
+        if not 0.0 <= float(server_momentum) < 1.0:
+            raise ValueError(f"server_momentum must be in [0.0, 1.0), got {server_momentum}.")
         self.device = device if device is not None else get_default_device(prefer_gpu=True)
         self.global_model = global_model.to(self.device)
         self.clients = list(clients)
@@ -59,11 +62,50 @@ class FLServer:
         self.X_val = X_val
         self.y_val = y_val
         self.class_names = class_names
+        self.server_momentum = float(server_momentum)
+        self._server_velocity: torch.Tensor | None = None
         self._cumulative_comm_bytes = 0
+        self._client_agents: dict[str, Any] | None = None
+
+        from trustfed.aggregation.secure import SecureAggregator
+
+        def _unwrap_secure(agg: Any) -> SecureAggregator | None:
+            if isinstance(agg, SecureAggregator):
+                return agg
+            inner = getattr(agg, "inner_aggregator", None)
+            if inner is not None and inner is not agg:
+                return _unwrap_secure(inner)
+            return None
+
+        sec_agg = _unwrap_secure(self.aggregator)
+        if sec_agg is not None and not sec_agg.insecure_deterministic_keys:
+            from trustfed.verify.masking import build_public_registry
+
+            agents = {c.client_id: c.get_crypto_agent() for c in self.clients}
+            registry = build_public_registry([a.public_bundle() for a in agents.values()])
+            for agent in agents.values():
+                agent.set_registry(registry)
+            sec_agg.set_registry(registry)
+            self._client_agents = agents
 
     def get_global_flat_params(self) -> torch.Tensor:
         """Return a detached 1-D copy of the current global model parameters."""
         return self.global_model.get_flat_params()
+
+    def _prepare_round_hook(self, round_idx: int, global_flat: torch.Tensor) -> int:
+        """Optional hook run before local client training; returns extra download bytes/client."""
+        _ = round_idx, global_flat
+        return 0
+
+    def _post_aggregate_hook(
+        self,
+        global_flat: torch.Tensor,
+        updates: Sequence[ClientUpdate],
+        agg_result: AggregationResult,
+        round_idx: int,
+    ) -> None:
+        """Optional hook run after aggregation (e.g., SCAFFOLD control-variate update)."""
+        _ = global_flat, updates, agg_result, round_idx
 
     def evaluate_global(
         self,
@@ -139,13 +181,15 @@ class FLServer:
         t_round_start = time.perf_counter()
         global_flat = self.global_model.get_flat_params()
 
+        extra_down_per_client = self._prepare_round_hook(int(round_idx), global_flat)
+
         # Measure actual broadcast wire payload bytes sent from server to K clients
         broadcast_wire = serialize_tensor_payload(
             global_flat,
             num_samples=0,
             round_idx=int(round_idx),
         )
-        download_bytes = len(broadcast_wire) * len(self.clients)
+        download_bytes = (len(broadcast_wire) + int(extra_down_per_client)) * len(self.clients)
 
         updates: list[ClientUpdate] = []
         for client in self.clients:
@@ -160,8 +204,62 @@ class FLServer:
             )
             updates.append(upd)
 
-        agg_result: AggregationResult = self.aggregator.aggregate(global_flat, updates)
-        self.global_model.set_flat_params(agg_result.new_global_flat_params)
+        coord_groups: dict[type[Any], list[int]] = {}
+        for idx_c, client in enumerate(self.clients):
+            atk = getattr(client, "attack", None)
+            if atk is not None and bool(getattr(atk, "requires_round_coordination", False)):
+                coord_groups.setdefault(type(atk), []).append(idx_c)
+
+        if coord_groups:
+            honest_updates = [
+                updates[i]
+                for i, c in enumerate(self.clients)
+                if not getattr(c, "is_malicious", False)
+            ]
+            for idxs in coord_groups.values():
+                lead_atk = getattr(self.clients[idxs[0]], "attack", None)
+                assert lead_atk is not None
+                mal_batch = [updates[i] for i in idxs]
+                crafted = lead_atk.poison_round_updates(
+                    global_flat,
+                    honest_updates,
+                    mal_batch,
+                    round_idx=int(round_idx),
+                    seed=int(seed),
+                )
+                if len(crafted) != len(idxs):
+                    raise RuntimeError(
+                        f"Coordinated attack returned {len(crafted)} updates for {len(idxs)} slots."
+                    )
+                for slot_idx, new_upd in zip(idxs, crafted, strict=True):
+                    updates[slot_idx] = new_upd
+
+        if self._client_agents is not None:
+            agg_result = self.aggregator.aggregate(  # type: ignore[call-arg]
+                global_flat,
+                updates,
+                client_agents=self._client_agents,
+            )
+        else:
+            agg_result = self.aggregator.aggregate(global_flat, updates)
+
+        if self.server_momentum > 0.0:
+            round_delta = agg_result.new_global_flat_params.detach() - global_flat.detach()
+            if (
+                self._server_velocity is None
+                or self._server_velocity.numel() != round_delta.numel()
+            ):
+                self._server_velocity = torch.zeros_like(round_delta)
+            else:
+                self._server_velocity = self._server_velocity.to(
+                    device=round_delta.device, dtype=round_delta.dtype
+                )
+            self._server_velocity = self.server_momentum * self._server_velocity + round_delta
+            self.global_model.set_flat_params(global_flat.detach() + self._server_velocity)
+        else:
+            self.global_model.set_flat_params(agg_result.new_global_flat_params)
+
+        self._post_aggregate_hook(global_flat, updates, agg_result, int(round_idx))
 
         upload_bytes = sum(int(u.upload_bytes) for u in updates)
         round_comm_bytes = int(download_bytes + upload_bytes)
@@ -281,6 +379,7 @@ class FLServer:
     ) -> dict[str, Any]:
         """Run `rounds` synchronous FL rounds and return full round history + final summary."""
         self._cumulative_comm_bytes = 0
+        self._server_velocity = None
         history: list[dict[str, Any]] = []
         t0 = time.perf_counter()
 

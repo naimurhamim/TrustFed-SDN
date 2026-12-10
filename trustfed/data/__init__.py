@@ -29,12 +29,24 @@ from trustfed.data.partition import (
     stratified_train_val_test_split,
     verify_zero_split_overlap,
 )
+from trustfed.data.sequence import (
+    VALID_GROUP_BY,
+    GroupByMode,
+    SequenceSplitBundle,
+    build_temporal_sequence_dataset,
+    prepare_temporal_base_cache,
+)
 
 __all__ = [
     "CleaningStepRecord",
+    "GroupByMode",
     "IDENTIFIER_AND_LEAKAGE_COLUMNS",
     "SUPPORTED_DATASETS",
+    "SequenceSplitBundle",
     "SplitBundle",
+    "VALID_GROUP_BY",
+    "build_temporal_sequence_dataset",
+    "prepare_temporal_base_cache",
     "clean_dataset",
     "compute_row_hashes",
     "fit_and_apply_scalers",

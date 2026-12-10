@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import torch
 import torch.nn as nn
 
@@ -36,6 +38,7 @@ class GRUClassifier(BaseFlowClassifier):
         seq_mode: SequenceMode = "feature_chunks",
         num_chunks: int = 4,
         bidirectional: bool = False,
+        norm_type: Literal["layernorm", "batchnorm"] = "layernorm",
     ) -> None:
         super().__init__(input_dim=input_dim, num_classes=num_classes)
         self.hidden_dim = int(hidden_dim)
@@ -44,6 +47,11 @@ class GRUClassifier(BaseFlowClassifier):
         self.seq_mode: SequenceMode = seq_mode
         self.num_chunks = int(num_chunks)
         self.bidirectional = bool(bidirectional)
+        if norm_type not in ("layernorm", "batchnorm"):
+            raise ValueError(
+                f"Unsupported norm_type '{norm_type}'. Expected 'layernorm' or 'batchnorm'."
+            )
+        self.norm_type = norm_type
 
         seq_len, step_width, pad_len = compute_sequence_Dimensions(
             input_dim, seq_mode=seq_mode, num_chunks=num_chunks
@@ -63,8 +71,11 @@ class GRUClassifier(BaseFlowClassifier):
         )
         out_dim = hidden_dim * (2 if bidirectional else 1)
         head_mid = max(32, hidden_dim // 2)
+        norm_layer: nn.Module = (
+            nn.BatchNorm1d(out_dim) if norm_type == "batchnorm" else nn.LayerNorm(out_dim)
+        )
         self.head = nn.Sequential(
-            nn.LayerNorm(out_dim),
+            norm_layer,
             nn.Dropout(p=dropout) if dropout > 0.0 else nn.Identity(),
             nn.Linear(out_dim, head_mid),
             nn.GELU(),

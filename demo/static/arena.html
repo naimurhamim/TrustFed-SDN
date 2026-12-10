@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TrustFed-SDN · Live Multi-Tenant Defense Arena</title>
+  <link rel="stylesheet" href="/arena.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-title">TrustFed-SDN Live Defense Arena</span>
+      <span id="mode-pill" class="pill pill-local">LOCAL REAL ENGINE</span>
+      <span id="spectator-pill" class="pill pill-muted">0 Spectators</span>
+    </div>
+    <div class="controls">
+      <label class="pin-box" title="Presenter PIN required for admin controls">
+        PIN <input id="pin-input" type="password" maxlength="8" placeholder="PIN" autocomplete="off">
+      </label>
+      <button id="btn-vm-prepare" class="btn btn-outline">Prepare Live VM</button>
+      <button id="btn-vm-stop" class="btn btn-outline">Stop VM</button>
+      <button id="btn-normal-all" class="btn btn-green">Run Normal All</button>
+      <button id="btn-fl-round" class="btn btn-primary">Run FL Round</button>
+      <button id="btn-reset" class="btn btn-danger">Reset</button>
+      <a href="/hub" class="btn btn-ghost">Control Hub</a>
+      <a href="/" class="btn btn-ghost">Classic Studio</a>
+    </div>
+  </header>
+
+  <section class="join-strip">
+    <div class="qr-card">
+      <img id="qr-img" src="/api/arena/qr.svg" alt="Scan QR to join mobile arena">
+    </div>
+    <div class="join-info">
+      <div class="join-title">Scan with Phone (Same Wi-Fi / Mobile Hotspot) to Claim a Live SDN Tenant or Red-Team Role</div>
+      <div class="join-url-row">
+        <code id="join-url-code">Loading join URL...</code>
+        <button id="btn-copy-url" class="btn btn-xs btn-outline">Copy URL</button>
+        <span id="pin-hint" class="pin-hint"></span>
+      </div>
+      <div id="global-toast" class="toast">Ready for QR connections.</div>
+    </div>
+    <div class="global-log-card">
+      <div class="subhead">Live Event Stream</div>
+      <div id="global-log-list" class="log-box compact"></div>
+    </div>
+  </section>
+
+  <div id="s02-banner" class="s02-alert hidden"></div>
+
+  <main id="slots-grid" class="slots-grid"></main>
+
+  <section class="fl-audit">
+    <div class="fl-header">
+      <h2>Federated Learning &amp; Verifiable SecAgg Audit</h2>
+      <span id="fl-round-badge" class="pill pill-muted">Round 0</span>
+    </div>
+    <div id="fl-summary-grid" class="fl-grid">
+      <div class="fl-empty">No FL rounds executed yet. Toggle Insider poisoning on any tenant phone or click <strong>Run FL Round</strong>.</div>
+    </div>
+  </section>
+
+  <script src="/arena.js" defer></script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -14,6 +15,7 @@ class PoisoningAttack:
     """Base class for data-level and model-update poisoning attacks."""
 
     name: str = "none"
+    requires_round_coordination: bool = False
 
     def poison_dataset(
         self,
@@ -41,6 +43,19 @@ class PoisoningAttack:
         """Optionally transform a malicious tenant's `ClientUpdate` before upload."""
         _ = (global_flat_params, round_idx, seed)
         return honest_update
+
+    def poison_round_updates(
+        self,
+        global_flat_params: torch.Tensor,
+        honest_updates: Sequence[ClientUpdate],
+        malicious_updates: Sequence[ClientUpdate],
+        *,
+        round_idx: int = 0,
+        seed: int = 0,
+    ) -> list[ClientUpdate]:
+        """Coordinate omniscient/colluding malicious updates using honest round context."""
+        _ = (global_flat_params, honest_updates, round_idx, seed)
+        return list(malicious_updates)
 
     @staticmethod
     def rebuild_client_update(

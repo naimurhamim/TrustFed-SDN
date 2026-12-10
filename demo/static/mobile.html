@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <title>TrustFed-SDN Mobile Controller</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/mobile.css">
+</head>
+<body>
+  <header class="m-header">
+    <div>
+      <div class="m-brand">TrustFed-SDN Live</div>
+      <div id="m-sub" class="m-sub">Interactive Multi-Tenant SDN Demo</div>
+    </div>
+    <span id="m-mode-pill" class="pill pill-local">LOCAL ENGINE</span>
+  </header>
+
+  <div id="m-toast" class="m-toast">Ready to join.</div>
+
+  <!-- VIEW 1: LIVE ROLE PICKER -->
+  <section id="view-picker" class="card">
+    <label class="field-label" for="name-input">Your Name (displayed on projector)</label>
+    <input id="name-input" class="text-input" type="text" maxlength="28" placeholder="e.g. Dr. Rahman / Team Member" autocomplete="name">
+
+    <div class="section-title">Choose a Live SDN Role (4 Active Slots)</div>
+    <div id="role-cards" class="role-grid"></div>
+
+    <button id="btn-spectator" class="btn btn-outline btn-full">
+      Watch Live Only (Spectator Mode)
+    </button>
+  </section>
+
+  <!-- VIEW 2: TENANT CONSOLE (T1 / T2 / T3) -->
+  <section id="view-tenant" class="hidden">
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <div id="t-role-title" class="card-title">Tenant</div>
+          <div id="t-net-info" class="muted-mono">10.10.x.10 · sX</div>
+        </div>
+        <span id="t-status-pill" class="pill pill-live">ONLINE</span>
+      </div>
+      <div class="stat-strip">
+        <div class="stat-box"><span>Benign Loss</span><strong id="t-loss">0.0%</strong></div>
+        <div class="stat-box"><span>Verdict</span><strong id="t-verdict">IDLE</strong></div>
+        <div class="stat-box"><span>FL Round</span><strong id="t-fl-round">0</strong></div>
+      </div>
+      <button id="btn-t-normal" class="btn btn-green btn-full btn-lg">
+        Send Normal Traffic
+      </button>
+    </div>
+
+    <div class="card danger-card">
+      <div class="row-between">
+        <div>
+          <div class="card-title">Go Rogue (Insider Threat Mode)</div>
+          <div class="muted-sm">Simulate compromised insider poisoning next FL round or attacking own slice</div>
+        </div>
+        <label class="switch">
+          <input id="chk-insider" type="checkbox">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div id="insider-controls" class="insider-body">
+        <label class="field-label" for="sel-poison">FL Model Poisoning Strategy (for next FL round)</label>
+        <select id="sel-poison" class="text-input">
+          <option value="scaling">Model Update Scaling (-8x malicious gradient)</option>
+          <option value="label_flip">Label-Flip Poisoning (-1.3x inverted update)</option>
+        </select>
+
+        <div class="section-title">Insider Host Attack (Your Slice Only)</div>
+        <div class="btn-stack">
+          <button class="btn btn-amber btn-insider-atk" data-atk="syn_flood">Insider SYN Flood</button>
+          <button class="btn btn-amber btn-insider-atk" data-atk="udp_flood">Insider UDP Flood</button>
+          <button class="btn btn-amber btn-insider-atk" data-atk="ip_spoof">Insider IP Spoof (S-07)</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row-between">
+        <span class="section-title">Slice Events</span>
+        <button id="btn-t-leave" class="btn btn-xs btn-outline">Leave Role</button>
+      </div>
+      <div id="t-logs" class="m-log-box"></div>
+    </div>
+  </section>
+
+  <!-- VIEW 3: RED-TEAM ATTACKER CONSOLE -->
+  <section id="view-attacker" class="hidden">
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <div class="card-title">Red-Team Adversary Console</div>
+          <div id="rt-owner" class="muted-mono">Connected</div>
+        </div>
+        <span class="pill pill-danger">RED-TEAM</span>
+      </div>
+
+      <label class="field-label" for="sel-target">Target Tenant Slice</label>
+      <select id="sel-target" class="text-input">
+        <option value="tenant_1_finance">T1 Finance (10.10.1.0/24 · s1)</option>
+        <option value="tenant_2_healthcare" selected>T2 Healthcare (10.10.2.0/24 · s2)</option>
+        <option value="tenant_3_education">T3 Education (10.10.3.0/24 · s3)</option>
+      </select>
+
+      <div class="section-title">Launch Real Defense Test Attack</div>
+      <div class="btn-stack">
+        <button class="btn btn-danger btn-rt-atk" data-atk="syn_flood">SYN Flood (GRU + OVS P300 Drop)</button>
+        <button class="btn btn-danger btn-rt-atk" data-atk="udp_flood">UDP Flood (Volumetric DDoS Block)</button>
+        <button class="btn btn-danger btn-rt-atk" data-atk="ip_spoof">Spoof Benign IP (S-07 Anti-Spoof P350)</button>
+        <button class="btn btn-danger btn-rt-atk" data-atk="cross_tenant_probe">Cross-Tenant Probe (L1 Core Switch s0)</button>
+        <button class="btn btn-danger btn-rt-atk" data-atk="server_tamper">Tamper Server Aggregate (E5 SecAgg Proof)</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row-between">
+        <span class="section-title">Defense Response Feed</span>
+        <button id="btn-rt-leave" class="btn btn-xs btn-outline">Leave Role</button>
+      </div>
+      <div id="rt-logs" class="m-log-box"></div>
+    </div>
+  </section>
+
+  <!-- VIEW 4: SPECTATOR LIVE MONITOR -->
+  <section id="view-spectator" class="hidden">
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <div class="card-title">Spectator Live Monitor</div>
+          <div id="sp-name" class="muted-mono">Read-Only Viewer</div>
+        </div>
+        <button id="btn-sp-leave" class="btn btn-xs btn-outline">Change Role</button>
+      </div>
+      <div id="sp-slots" class="sp-slots"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">Latest FL &amp; SecAgg Audit</div>
+      <div id="sp-fl" class="muted-mono">No FL rounds yet.</div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">Global Defense Stream</div>
+      <div id="sp-logs" class="m-log-box"></div>
+    </div>
+  </section>
+
+  <script src="/mobile.js" defer></script>
+</body>
+</html>

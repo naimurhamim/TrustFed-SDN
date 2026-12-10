@@ -1,0 +1,21 @@
+\begin{table}[t]
+\centering
+\caption{Step 7 SDN Security Hardening (S-07/S-08) \& `tc netem' WAN FL Benchmark (T-05)}
+\label{tab:s07_s08_t05}
+\begin{tabular}{llcccc}
+\toprule
+Item & Configuration & Primary Metric & Secondary Metric & Benign Loss (\%) & Status \\
+\midrule
+S-07 & Legacy IP-Only & Collateral Block: 100.0\% & -- & 100.0 & Vulnerable \\
+S-07 & Hardened (IP+MAC+Port) & Collateral Block: 0.0\% & Hard Block: 100.0\% & 0.0 & Verified \\
+S-08 & Unprotected (128-IP Flood) & OVS Drop Rules: 126 & Total OVS Flows: 1341 & 0.0 & Unbounded \\
+S-08 & Hardened (/28 Agg + LRU + Bucket) & OVS Drop Rules: 8 & Total OVS Flows: 79 (94.1\% cut) & 0.0 & Bounded \\
+\midrule
+T-05 & LAN\_0ms\_0pct (1000mbit) & Round: 596.3 $\pm$ 71.1\,ms & Retries/rnd: 0.00 & Abort: 0.0\% & Pass \\
+T-05 & Metro\_20ms\_0.5pct (100mbit) & Round: 987.0 $\pm$ 22.2\,ms & Retries/rnd: 0.00 & Abort: 0.0\% & Pass \\
+T-05 & WAN\_80ms\_1pct (50mbit) & Round: 3674.9 $\pm$ 406.6\,ms & Retries/rnd: 0.00 & Abort: 0.0\% & Pass \\
+T-05 & Lossy\_WAN\_200ms\_3pct (10mbit) & Round: 9755.4 $\pm$ 1376.8\,ms & Retries/rnd: 0.00 & Abort: 0.0\% & Pass \\
+T-05 & Extreme\_WAN\_200ms\_5pct (10mbit) & Round: 12010.3 $\pm$ 1408.8\,ms & Retries/rnd: 0.00 & Abort: 0.0\% & Pass \\
+\bottomrule
+\end{tabular}
+\end{table}

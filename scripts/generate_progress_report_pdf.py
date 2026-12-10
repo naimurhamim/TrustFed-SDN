@@ -1185,7 +1185,7 @@ def build_report_html() -> str:
     <tbody>
       <tr>
         <td><strong>L1 Slice Isolation &amp; Capture (Step 07)</strong></td>
-        <td><code>18/18</code> intra-tenant probes (<code>0.0%</code> loss); <code>6/6</code> cross-tenant blocked (<code>100%</code>); <strong><code>4,392</code></strong> labeled live flows</td>
+        <td><code>18/18</code> intra-tenant probes (<code>0.0%</code> loss); <code>6/6</code> cross-tenant blocked (<code>100%</code>, 6/6); <strong><code>4,392</code></strong> labeled live flows</td>
         <td>Zero-shot InSDN transfer <code>44.25%</code> F1 &rarr; Adapted <strong><code>75.46%</code></strong> F1 (<code>87.28%</code> AUC)</td>
       </tr>
       <tr class="highlight-row">
@@ -1195,7 +1195,7 @@ def build_report_html() -> str:
       </tr>
       <tr>
         <td><strong>Ubuntu VM OVS Flow Mitigation (Step 08)</strong></td>
-        <td><strong><code>100.0%</code> (3/3)</strong> attacker drop block; <strong><code>0.0%</code> (3/3)</strong> benign collateral block; TTL <code>60s/120s</code> auto-expiry verified</td>
+        <td><strong><code>100.0%</code> (3/3 trials)</strong> attacker drop block; <strong><code>0.0%</code> (0/3 trials)</strong> benign collateral block; TTL <code>60s/120s</code> auto-expiry verified</td>
         <td><code>27.38 ms</code> drop-rule install; <code>+0.009 ms</code> ping delta; threshold <code>&theta;=0.98</code> cuts raw FBR <code>64.26% &rarr; 2.70% (9/333)</code></td>
       </tr>
     </tbody>
@@ -1214,7 +1214,7 @@ def build_report_html() -> str:
     <span class="step-pill">Tag: step-09-done</span>
   </h2>
   <p>
-    Controlled GPU benchmark across 5 seeds (<code>12</code> rounds, <code>N=10</code>, <code>&epsilon;&#772;=4.0</code>, <code>C=0.5</code>, <code>Q=20</code>, <code>20%</code> poisoning) isolating the exact marginal impact of Adaptive DP (<code>R2</code>), Cosine Clustering (<code>R3</code>), and Verifiable SecAgg with pre-unmask screening (<code>R4</code>), plus <code>N=3..20</code> scalability (<code>E8</code>) and <code>33</code> paired two-sided Wilcoxon signed-rank tests (unanimous <code>5/5</code> seed wins attain exact <code>p = 0.0625</code>).
+    Controlled GPU benchmark across 5 seeds (<code>12</code> rounds, <code>N=10</code>, <code>&epsilon;&#772;=4.0</code>, <code>C=0.5</code>, <code>Q=20</code>, <code>20%</code> poisoning) isolating the exact marginal impact of Adaptive DP (<code>R2</code>), Cosine Clustering (<code>R3</code>), and Verifiable SecAgg with pre-masking screening on DP-noised updates in <code>v1.0</code> (<code>R4</code>; note that <code>E6</code> uses <code>N=10</code> ~1,200 rows/tenant vs <code>E4</code> <code>N=3</code> ~2,625&ndash;5,000 rows/tenant, explaining <code>76.04%</code> vs <code>97.14%</code> clean DP F1), plus <code>N=3..20</code> scalability (<code>E8</code>) and <code>33</code> paired two-sided Wilcoxon signed-rank tests (unanimous <code>5/5</code> seed wins attain exact <code>p = 0.0625</code>).
   </p>
 
   <table>

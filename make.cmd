@@ -37,7 +37,12 @@ if /I "%TARGET%"=="help" (
     echo   reproduce        Run full Step 09 evaluation and generate figures/tables
     echo   reproduce-quick  Run fast Step 09 verification and regenerate figures/tables
     echo   qr               Regenerate and verify SVG/PNG/PDF QR codes
-    echo   studio           Launch TrustFed-SDN Visual Studio ^(Option A, B + Live VM C^)
+    echo   sync-site        Sync results/final/key_numbers.json to website data/key_numbers.json
+    echo   check-site       Dry-run verify website KPIs, 49 DOM IDs, figures ^& CNAME
+    echo   publish-site     Sync assets, validate website, commit ^& push trust-fed-website
+    echo   hub              Launch Control Center Hub + All Modules ^(0.0.0.0^)
+    echo   studio           Launch Visual Studio + LAN Arena + Mobile QR ^(0.0.0.0^)
+    echo   arena            Launch Live LAN Arena + Mobile QR only ^(lazy ~45 MB RAM^)
     echo   site-preview     Serve ..\07_Website\trustfed-sdn-site locally at http://127.0.0.1:8080
     exit /b 0
 )
@@ -96,8 +101,28 @@ if /I "%TARGET%"=="qr" (
     "%PY%" scripts/make_qr.py
     exit /b %ERRORLEVEL%
 )
+if /I "%TARGET%"=="sync-site" (
+    "%PY%" scripts/sync_website_numbers.py
+    exit /b %ERRORLEVEL%
+)
+if /I "%TARGET%"=="check-site" (
+    "%PY%" scripts/publish_website.py --dry-run
+    exit /b %ERRORLEVEL%
+)
+if /I "%TARGET%"=="publish-site" (
+    "%PY%" scripts/publish_website.py --push
+    exit /b %ERRORLEVEL%
+)
+if /I "%TARGET%"=="hub" (
+    "%PY%" demo/studio_server.py --lan --hub
+    exit /b %ERRORLEVEL%
+)
 if /I "%TARGET%"=="studio" (
-    "%PY%" demo/studio_server.py
+    "%PY%" demo/studio_server.py --lan
+    exit /b %ERRORLEVEL%
+)
+if /I "%TARGET%"=="arena" (
+    "%PY%" demo/studio_server.py --lan --arena-only
     exit /b %ERRORLEVEL%
 )
 if /I "%TARGET%"=="site-preview" (

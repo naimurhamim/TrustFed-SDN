@@ -1,0 +1,25 @@
+\begin{table}[t]
+\centering
+\caption{Step 7 (L-04) Sim-to-Live Gap Closure on Disjoint 60-Episode VM SDN Flows (3 Seeds)}
+\label{tab:l04_sim_to_live}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{llccccccc}
+\toprule
+Dataset & Regime & Macro-F1 (\%) & ADR (\%) & FBR (\%) & ROC-AUC & ECE & Thr & Interior \\
+\midrule
+\textsc{InSDN} & offline\_sim\_fedavg & 99.11 $\pm$ 0.07 & 99.80 & 1.93 & 0.9989 & -- & 0.500 & Yes \\
+\textsc{InSDN} & live\_zero\_shot\_raw & 46.97 $\pm$ 2.27 & 66.69 & 65.86 & 0.5924 & 0.5038 & 0.500 & Yes \\
+\textsc{InSDN} & live\_openflow\_coral\_zeroshot & 44.11 $\pm$ 2.95 & 7.40 & 2.62 & 0.7024 & 0.3648 & 0.500 & Yes \\
+\textsc{InSDN} & live\_openflow\_coral\_tempcal & 54.34 $\pm$ 0.73 & 23.08 & 9.21 & 0.7024 & 0.1051 & 0.427 & Yes \\
+\textsc{InSDN} & live\_fewshot\_uncalibrated & 75.35 $\pm$ 5.46 & 56.81 & 7.60 & 0.8612 & 0.0785 & 0.500 & Yes \\
+\textsc{InSDN} & live\_fewshot\_temp\_calibrated & 73.91 $\pm$ 7.13 & 51.58 & 4.69 & 0.8612 & 0.0856 & 0.557 & Yes \\
+\textsc{ASEADOS} & offline\_sim\_fedavg & 87.10 $\pm$ 4.26 & 87.47 & 13.06 & 0.9469 & -- & 0.500 & Yes \\
+\textsc{ASEADOS} & live\_zero\_shot\_raw & 46.28 $\pm$ 2.60 & 32.93 & 36.65 & 0.5057 & 0.2976 & 0.500 & Yes \\
+\textsc{ASEADOS} & live\_openflow\_coral\_zeroshot & 45.46 $\pm$ 2.10 & 79.75 & 74.64 & 0.5308 & 0.3014 & 0.500 & Yes \\
+\textsc{ASEADOS} & live\_openflow\_coral\_tempcal & 45.29 $\pm$ 3.61 & 10.41 & 7.22 & 0.5308 & 0.1145 & 0.567 & Yes \\
+\textsc{ASEADOS} & live\_fewshot\_uncalibrated & 74.33 $\pm$ 5.66 & 53.41 & 6.07 & 0.8369 & 0.1049 & 0.500 & Yes \\
+\textsc{ASEADOS} & live\_fewshot\_temp\_calibrated & 73.16 $\pm$ 4.39 & 49.83 & 4.85 & 0.8369 & 0.1036 & 0.553 & Yes \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

@@ -36,9 +36,14 @@ from testbed.fl import (  # noqa: E402
     LiveAggregationHTTPServer,
     LiveAggregationServer,
     LiveBundle,
+    LiveHelperHTTPClient,
+    LiveHelperHTTPServer,
     LiveTenantFLClient,
     LiveTenantHTTPClient,
+    TLSConfig,
     build_live_gru,
+    complete_verifiable_round,
+    ensure_default_certs,
     load_live_tenant_splits,
 )
 from testbed.ryu_apps.model_deploy import (  # noqa: E402
@@ -50,7 +55,7 @@ from testbed.ryu_apps.model_deploy import (  # noqa: E402
 from testbed.topology.multi_tenant_topo import TOPOLOGY_SPEC  # noqa: E402
 from trustfed.metrics import summarize_seed_metrics  # noqa: E402
 from trustfed.models import set_all_seeds  # noqa: E402
-from trustfed.verify import generate_tenant_keys  # noqa: E402
+from trustfed.verify import build_public_registry, generate_local_tenant_key  # noqa: E402
 
 FULL_SEEDS: tuple[int, ...] = (0, 1, 2, 3, 4)
 DEMO_SEEDS: tuple[int, ...] = (0,)
@@ -59,6 +64,7 @@ TAMPER_MODES: tuple[str, ...] = (
     "dropped_tenant",
     "replayed_update",
     "substituted_update",
+    "collusion_forgery",
 )
 SUBNET_HOSTS = {
     t.tenant_id: {
@@ -79,10 +85,16 @@ def _create_clients_and_server(
     use_dp: bool,
     robust_defense: bool,
     seed: int,
+    insecure_deterministic_keys: bool = False,
 ) -> tuple[dict[str, LiveTenantFLClient], LiveAggregationServer]:
     set_all_seeds(seed)
     tenant_ids = sorted(bundle.tenants.keys())
-    materials, registry, group_key = generate_tenant_keys(tenant_ids, seed=seed)
+    det_seed = int(seed) if insecure_deterministic_keys else None
+    materials = {
+        tid: generate_local_tenant_key(tid, insecure_deterministic_seed=det_seed)
+        for tid in tenant_ids
+    }
+    registry = build_public_registry([materials[tid].public_bundle() for tid in tenant_ids])
     device = torch.device("cpu")
 
     clients: dict[str, LiveTenantFLClient] = {}
@@ -99,7 +111,7 @@ def _create_clients_and_server(
             y_test=tds.y_test,
             key_material=materials[tid],
             registry=registry,
-            group_key=group_key,
+            insecure_deterministic_seed=det_seed,
             rounds=rounds,
             local_epochs=local_epochs,
             dp_epsilon=bundle.adaptive_epsilons[tid] if use_dp else None,
@@ -119,6 +131,26 @@ def _create_clients_and_server(
     return clients, server
 
 
+def _resolve_tls_configs(
+    *, use_tls: bool, certs_dir: Path | None = None
+) -> tuple[TLSConfig | None, TLSConfig | None, TLSConfig | None]:
+    if not use_tls:
+        return None, None, None
+    c_dir = certs_dir or (REPO_ROOT / "testbed" / "certs")
+    paths = ensure_default_certs(c_dir)
+    ca = paths["ca_cert"]
+    srv_tls = TLSConfig(
+        ca_cert_path=ca, cert_path=paths["server_cert"], key_path=paths["server_key"]
+    )
+    hlp_tls = TLSConfig(
+        ca_cert_path=ca, cert_path=paths["helper_cert"], key_path=paths["helper_key"]
+    )
+    cli_tls = TLSConfig(
+        ca_cert_path=ca, cert_path=paths["client_cert"], key_path=paths["client_key"]
+    )
+    return srv_tls, hlp_tls, cli_tls
+
+
 def run_live_fl_scenario(
     bundle: LiveBundle,
     *,
@@ -131,8 +163,11 @@ def run_live_fl_scenario(
     malicious_from_round: int | None,
     seed: int,
     worker: AsyncFlowInferenceWorker | None = None,
+    insecure_deterministic_keys: bool = False,
+    use_tls: bool = True,
+    certs_dir: Path | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Run one complete multi-round live FL scenario over real localhost HTTP RPC."""
+    """Run one complete multi-round live FL scenario over localhost mTLS/HTTP RPC."""
     clients, server = _create_clients_and_server(
         bundle,
         rounds=rounds,
@@ -140,6 +175,7 @@ def run_live_fl_scenario(
         use_dp=use_dp,
         robust_defense=robust_defense,
         seed=seed,
+        insecure_deterministic_keys=insecure_deterministic_keys,
     )
     tenant_ids = sorted(clients.keys())
     malicious_tid = "tenant_3_education"
@@ -149,135 +185,168 @@ def run_live_fl_scenario(
     honest_false_rejections = 0
     honest_checks = 0
 
-    with LiveAggregationHTTPServer(server, host="127.0.0.1", port=0) as http_srv:
-        rpc = LiveTenantHTTPClient(http_srv.base_url)
+    srv_tls, hlp_tls, cli_tls = _resolve_tls_configs(use_tls=use_tls, certs_dir=certs_dir)
 
-        for r_idx in range(1, rounds + 1):
-            if malicious_from_round is not None and r_idx == malicious_from_round:
-                clients[malicious_tid].enable_attack("scaling", scale_factor=10.0, sign_flip=True)
+    with LiveHelperHTTPServer(
+        registry=server.registry, host="127.0.0.1", port=0, tls_config=hlp_tls
+    ) as helper_srv:
+        helper_rpc = LiveHelperHTTPClient(helper_srv.base_url, tls_config=cli_tls)
+        with LiveAggregationHTTPServer(
+            server,
+            host="127.0.0.1",
+            port=0,
+            tls_config=srv_tls,
+            helper_client=helper_rpc,
+        ) as http_srv:
+            rpc = LiveTenantHTTPClient(http_srv.base_url, tls_config=cli_tls)
 
-            g_flat, _, dl_model_ms, dl_model_bytes = rpc.fetch_global_model()
-            subs_map: dict[str, Any] = {}
-            up_times: list[float] = []
-            up_bytes_total = 0
-
-            for tid in tenant_ids:
-                prep = clients[tid].train_and_prepare_submission(
-                    g_flat,
-                    round_idx=r_idx,
-                    participants=tenant_ids,
-                    lr=3.0e-3,
-                    batch_size=64,
-                    weight_decay=1.0e-3,
-                    seed=seed,
-                )
-                subs_map[tid] = prep
-                up_ms, up_b = rpc.submit_update(prep.submission, prep.update)
-                up_times.append(up_ms)
-                up_bytes_total += up_b
-
-            cohort = list(tenant_ids)
-            if robust_defense:
-                screen = rpc.screen_round(r_idx)
-                cohort = list(screen["accepted_clients"])
-                rejected = list(screen["rejected_clients"])
-                if rejected and use_verifiable_secagg and len(cohort) >= 2:
-                    for tid in cohort:
-                        resigned = clients[tid].resign_for_cohort(
-                            subs_map[tid].update.flat_params,
-                            num_samples=subs_map[tid].update.num_samples,
-                            round_idx=r_idx,
-                            participants=cohort,
-                            seed=seed,
-                        )
-                        rpc.submit_resigned_cohort(resigned)
-            else:
-                rejected = []
-
-            if malicious_from_round is not None and r_idx >= malicious_from_round:
-                malicious_rounds_total += 1
-                if malicious_tid in rejected:
-                    malicious_rounds_rejected += 1
-            else:
-                honest_checks += len(tenant_ids)
-                honest_false_rejections += len(rejected)
-
-            agg = rpc.trigger_aggregate(r_idx, use_verifiable_secagg=use_verifiable_secagg)
-            proof = agg.get("proof_obj")
-
-            verify_times: list[float] = []
-            all_verified = True
-            if proof is not None:
-                for tid in cohort:
-                    verdict = clients[tid].verify_and_deploy(
-                        proof, expected_round_idx=r_idx, expected_clients=cohort
+            for r_idx in range(1, rounds + 1):
+                if malicious_from_round is not None and r_idx == malicious_from_round:
+                    clients[malicious_tid].enable_attack(
+                        "scaling", scale_factor=10.0, sign_flip=True
                     )
-                    verify_times.append(float(verdict.verify_time_ms))
-                    all_verified = all_verified and verdict.ok
-            else:
-                for tid in cohort:
-                    clients[tid].deployed_flat_params = agg["global_tensor"].clone()
-                    clients[tid].model.set_flat_params(agg["global_tensor"])
 
-            deploy_ms = 0.0
-            if worker is not None:
-                deploy_ms = worker.update_model_weights(
-                    server.get_global_flat_params(), round_idx=r_idx
+                g_flat, _, dl_model_ms, dl_model_bytes = rpc.fetch_global_model()
+                subs_map: dict[str, Any] = {}
+                up_times: list[float] = []
+                up_bytes_total = 0
+
+                for tid in tenant_ids:
+                    prep = clients[tid].train_and_prepare_submission(
+                        g_flat,
+                        round_idx=r_idx,
+                        participants=tenant_ids,
+                        lr=3.0e-3,
+                        batch_size=64,
+                        weight_decay=1.0e-3,
+                        seed=seed,
+                    )
+                    subs_map[tid] = prep
+                    if use_verifiable_secagg:
+                        up_ms, up_b = rpc.submit_update(
+                            prep.submission,
+                            prep.update,
+                            include_plaintext=False,
+                            share_a=prep.share_a,
+                            share_b=prep.share_b,
+                            helper_client=helper_rpc,
+                        )
+                    else:
+                        up_ms, up_b = rpc.submit_update(
+                            prep.submission,
+                            prep.update,
+                            include_plaintext=True,
+                        )
+                    up_times.append(up_ms)
+                    up_bytes_total += up_b
+
+                cohort = list(tenant_ids)
+                if robust_defense:
+                    screen = rpc.screen_round(r_idx)
+                    cohort = list(screen["accepted_clients"])
+                    rejected = list(screen["rejected_clients"])
+                    if rejected and use_verifiable_secagg and len(cohort) >= 2:
+                        for tid in cohort:
+                            resigned = clients[tid].resign_for_cohort(
+                                subs_map[tid].update.flat_params,
+                                num_samples=subs_map[tid].update.num_samples,
+                                round_idx=r_idx,
+                                participants=cohort,
+                                seed=seed,
+                            )
+                            rpc.submit_resigned_cohort(resigned)
+                else:
+                    rejected = []
+
+                if malicious_from_round is not None and r_idx >= malicious_from_round:
+                    malicious_rounds_total += 1
+                    if malicious_tid in rejected:
+                        malicious_rounds_rejected += 1
+                else:
+                    honest_checks += len(tenant_ids)
+                    honest_false_rejections += len(rejected)
+
+                if use_verifiable_secagg:
+                    agg = complete_verifiable_round(rpc, clients, r_idx)
+                else:
+                    agg = rpc.trigger_aggregate(r_idx, use_verifiable_secagg=False)
+                proof = agg.get("proof_obj")
+
+                verify_times: list[float] = []
+                all_verified = True
+                if proof is not None:
+                    for tid in cohort:
+                        verdict = clients[tid].verify_and_deploy(
+                            proof, expected_round_idx=r_idx, expected_clients=cohort
+                        )
+                        verify_times.append(float(verdict.verify_time_ms))
+                        all_verified = all_verified and verdict.ok
+                else:
+                    for tid in cohort:
+                        clients[tid].deployed_flat_params = agg["global_tensor"].clone()
+                        clients[tid].model.set_flat_params(agg["global_tensor"])
+
+                deploy_ms = 0.0
+                if worker is not None:
+                    deploy_ms = worker.update_model_weights(
+                        server.get_global_flat_params(), round_idx=r_idx
+                    )
+
+                g_eval = server.evaluate_global(bundle.X_global_test, bundle.y_global_test)
+                mean_train_ms = float(np.mean([subs_map[t].local_train_ms for t in tenant_ids]))
+                mean_dp_ms = float(np.mean([subs_map[t].dp_ms for t in tenant_ids]))
+                train_stage_ms = mean_dp_ms if use_dp else mean_train_ms
+                mean_crypto_ms = float(
+                    np.mean([subs_map[t].mask_commit_sign_ms for t in tenant_ids])
+                ) + float(agg.get("phase2_checksum_ms", 0.0))
+                mean_up_ms = float(np.mean(up_times))
+                dl_proof_ms = float(agg["download_ms"])
+                verify_ms = float(np.mean(verify_times)) if verify_times else 0.0
+                agg_ms = float(agg["robust_screen_ms"]) + float(agg["server_agg_proof_ms"])
+                total_round_ms = (
+                    train_stage_ms
+                    + mean_crypto_ms
+                    + dl_model_ms
+                    + mean_up_ms
+                    + agg_ms
+                    + dl_proof_ms
+                    + verify_ms
+                    + deploy_ms
                 )
 
-            g_eval = server.evaluate_global(bundle.X_global_test, bundle.y_global_test)
-            mean_train_ms = float(np.mean([subs_map[t].local_train_ms for t in tenant_ids]))
-            mean_dp_ms = float(np.mean([subs_map[t].dp_ms for t in tenant_ids]))
-            train_stage_ms = mean_dp_ms if use_dp else mean_train_ms
-            mean_crypto_ms = float(np.mean([subs_map[t].mask_commit_sign_ms for t in tenant_ids]))
-            mean_up_ms = float(np.mean(up_times))
-            dl_proof_ms = float(agg["download_ms"])
-            verify_ms = float(np.mean(verify_times)) if verify_times else 0.0
-            agg_ms = float(agg["robust_screen_ms"]) + float(agg["server_agg_proof_ms"])
-            total_round_ms = (
-                train_stage_ms
-                + mean_crypto_ms
-                + dl_model_ms
-                + mean_up_ms
-                + agg_ms
-                + dl_proof_ms
-                + verify_ms
-                + deploy_ms
-            )
-
-            row = {
-                "scenario": scenario_name,
-                "seed": int(seed),
-                "round": int(r_idx),
-                "accuracy": float(g_eval["accuracy"]),
-                "precision_macro": float(g_eval["precision_macro"]),
-                "recall_macro": float(g_eval["recall_macro"]),
-                "f1_macro": float(g_eval["f1_macro"]),
-                "f1_attack": float(g_eval["f1_attack"]),
-                "attack_detection_rate": float(g_eval["attack_detection_rate"]),
-                "false_positive_rate": float(g_eval["false_positive_rate"]),
-                "roc_auc": float(g_eval["roc_auc"]),
-                "accepted_count": len(cohort),
-                "rejected_clients": ";".join(rejected),
-                "verified_ok": bool(all_verified),
-                "eps_t1": float(clients["tenant_1_finance"].epsilon_spent),
-                "eps_t2": float(clients["tenant_2_healthcare"].epsilon_spent),
-                "eps_t3": float(clients["tenant_3_education"].epsilon_spent),
-                "upload_bytes_total": int(up_bytes_total),
-                "download_bytes_total": int(agg["download_bytes"]) * len(cohort)
-                + int(dl_model_bytes) * len(tenant_ids),
-                "proof_wire_bytes": int(proof.proof_wire_bytes) if proof is not None else 0,
-                "local_train_ms": float(mean_train_ms),
-                "dp_ms": float(mean_dp_ms),
-                "mask_commit_sign_ms": float(mean_crypto_ms),
-                "upload_ms": float(mean_up_ms),
-                "server_agg_proof_ms": float(agg_ms),
-                "download_ms": float(dl_model_ms + dl_proof_ms),
-                "verify_ms": float(verify_ms),
-                "controller_deploy_ms": float(deploy_ms),
-                "total_round_ms": float(total_round_ms),
-            }
-            round_rows.append(row)
+                row = {
+                    "scenario": scenario_name,
+                    "seed": int(seed),
+                    "round": int(r_idx),
+                    "accuracy": float(g_eval["accuracy"]),
+                    "precision_macro": float(g_eval["precision_macro"]),
+                    "recall_macro": float(g_eval["recall_macro"]),
+                    "f1_macro": float(g_eval["f1_macro"]),
+                    "f1_attack": float(g_eval["f1_attack"]),
+                    "attack_detection_rate": float(g_eval["attack_detection_rate"]),
+                    "false_positive_rate": float(g_eval["false_positive_rate"]),
+                    "roc_auc": float(g_eval["roc_auc"]),
+                    "accepted_count": len(cohort),
+                    "rejected_clients": ";".join(rejected),
+                    "verified_ok": bool(all_verified),
+                    "eps_t1": float(clients["tenant_1_finance"].epsilon_spent),
+                    "eps_t2": float(clients["tenant_2_healthcare"].epsilon_spent),
+                    "eps_t3": float(clients["tenant_3_education"].epsilon_spent),
+                    "upload_bytes_total": int(up_bytes_total),
+                    "download_bytes_total": int(agg["download_bytes"]) * len(cohort)
+                    + int(dl_model_bytes) * len(tenant_ids),
+                    "proof_wire_bytes": int(proof.proof_wire_bytes) if proof is not None else 0,
+                    "local_train_ms": float(mean_train_ms),
+                    "dp_ms": float(mean_dp_ms),
+                    "mask_commit_sign_ms": float(mean_crypto_ms),
+                    "upload_ms": float(mean_up_ms),
+                    "server_agg_proof_ms": float(agg_ms),
+                    "download_ms": float(dl_model_ms + dl_proof_ms),
+                    "verify_ms": float(verify_ms),
+                    "controller_deploy_ms": float(deploy_ms),
+                    "total_round_ms": float(total_round_ms),
+                }
+                round_rows.append(row)
 
     final_row = round_rows[-1]
     summary = {
@@ -315,80 +384,125 @@ def run_live_fl_scenario(
     return round_rows, summary
 
 
-def run_tamper_rejection_demo(bundle: LiveBundle, *, seed: int = 0) -> dict[str, Any]:
-    """Demonstrate live cryptographic rejection of all 4 server tamper modes over HTTP."""
+def run_tamper_rejection_demo(
+    bundle: LiveBundle,
+    *,
+    seed: int = 0,
+    insecure_deterministic_keys: bool = False,
+    use_tls: bool = True,
+    certs_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Demonstrate live cryptographic rejection of all tamper & collusion modes over mTLS/HTTP."""
     clients, server = _create_clients_and_server(
         bundle,
-        rounds=6,
+        rounds=7,
         local_epochs=1,
         use_dp=False,
         robust_defense=True,
         seed=seed,
+        insecure_deterministic_keys=insecure_deterministic_keys,
     )
     tenant_ids = sorted(clients.keys())
     trials: list[dict[str, Any]] = []
+    srv_tls, hlp_tls, cli_tls = _resolve_tls_configs(use_tls=use_tls, certs_dir=certs_dir)
 
-    with LiveAggregationHTTPServer(server, host="127.0.0.1", port=0) as http_srv:
-        rpc = LiveTenantHTTPClient(http_srv.base_url)
+    with LiveHelperHTTPServer(
+        registry=server.registry, host="127.0.0.1", port=0, tls_config=hlp_tls
+    ) as helper_srv:
+        helper_rpc = LiveHelperHTTPClient(helper_srv.base_url, tls_config=cli_tls)
+        with LiveAggregationHTTPServer(
+            server,
+            host="127.0.0.1",
+            port=0,
+            tls_config=srv_tls,
+            helper_client=helper_rpc,
+        ) as http_srv:
+            rpc = LiveTenantHTTPClient(http_srv.base_url, tls_config=cli_tls)
 
-        # Round 1 honest baseline (initializes previous_submissions for replay attack)
-        g1, _, _, _ = rpc.fetch_global_model()
-        for tid in tenant_ids:
-            prep = clients[tid].train_and_prepare_submission(
-                g1, round_idx=1, participants=tenant_ids, seed=seed
-            )
-            rpc.submit_update(prep.submission, prep.update)
-        r1 = rpc.trigger_aggregate(1, use_verifiable_secagg=True)
-        honest_ok = all(
-            clients[tid]
-            .verify_and_deploy(r1["proof_obj"], expected_round_idx=1, expected_clients=tenant_ids)
-            .ok
-            for tid in tenant_ids
-        )
-        trials.append(
-            {
-                "round": 1,
-                "tamper_mode": "none_honest",
-                "all_tenants_accepted": bool(honest_ok),
-                "false_alarm": not honest_ok,
-                "reason": "verified",
-            }
-        )
-
-        # Rounds 2..5 test each of the 4 server tamper attacks over live HTTP RPC
-        for offset, mode in enumerate(TAMPER_MODES, start=2):
-            ref_weights = clients["tenant_1_finance"].deployed_flat_params.clone()
-            g_cur, _, _, _ = rpc.fetch_global_model()
+            # Round 1 honest baseline (initializes previous_submissions for replay attack)
+            g1, _, _, _ = rpc.fetch_global_model()
             for tid in tenant_ids:
                 prep = clients[tid].train_and_prepare_submission(
-                    g_cur, round_idx=offset, participants=tenant_ids, seed=seed
+                    g1, round_idx=1, participants=tenant_ids, seed=seed
                 )
-                rpc.submit_update(prep.submission, prep.update)
-            r_tampered = rpc.trigger_aggregate(offset, use_verifiable_secagg=True, tamper_mode=mode)
-            verdicts = [
-                clients[tid].verify_and_deploy(
-                    r_tampered["proof_obj"],
-                    expected_round_idx=offset,
-                    expected_clients=tenant_ids,
+                rpc.submit_update(
+                    prep.submission,
+                    prep.update,
+                    include_plaintext=False,
+                    share_a=prep.share_a,
+                    share_b=prep.share_b,
+                    helper_client=helper_rpc,
                 )
+            r1 = complete_verifiable_round(rpc, clients, 1)
+            honest_ok = all(
+                clients[tid]
+                .verify_and_deploy(
+                    r1["proof_obj"], expected_round_idx=1, expected_clients=tenant_ids
+                )
+                .ok
                 for tid in tenant_ids
-            ]
-            all_rejected = all(not v.ok for v in verdicts)
-            weights_preserved = all(
-                torch.allclose(clients[tid].deployed_flat_params, ref_weights) for tid in tenant_ids
             )
             trials.append(
                 {
-                    "round": offset,
-                    "tamper_mode": mode,
-                    "all_tenants_rejected": bool(all_rejected),
-                    "weights_preserved_on_rollback": bool(weights_preserved),
-                    "verify_ms_mean": round(
-                        float(np.mean([v.verify_time_ms for v in verdicts])), 3
-                    ),
-                    "reasons": [v.reason for v in verdicts],
+                    "round": 1,
+                    "tamper_mode": "none_honest",
+                    "all_tenants_accepted": bool(honest_ok),
+                    "false_alarm": not honest_ok,
+                    "reason": "verified",
                 }
             )
+
+            # Rounds 2..6 test each server tamper & collusion attack over live mTLS/HTTP RPC
+            for offset, mode in enumerate(TAMPER_MODES, start=2):
+                ref_weights = clients["tenant_1_finance"].deployed_flat_params.clone()
+                g_cur, _, _, _ = rpc.fetch_global_model()
+                for tid in tenant_ids:
+                    prep = clients[tid].train_and_prepare_submission(
+                        g_cur, round_idx=offset, participants=tenant_ids, seed=seed
+                    )
+                    rpc.submit_update(
+                        prep.submission,
+                        prep.update,
+                        include_plaintext=False,
+                        share_a=prep.share_a,
+                        share_b=prep.share_b,
+                        helper_client=helper_rpc,
+                    )
+                col_id = tenant_ids[0] if mode == "collusion_forgery" else None
+                col_ed = clients[col_id].key_material.ed25519_private if col_id else None
+                r_tampered = complete_verifiable_round(
+                    rpc,
+                    clients,
+                    offset,
+                    tamper_mode=mode,
+                    colluder_id=col_id,
+                    colluder_ed25519_private=col_ed,
+                )
+                verdicts = [
+                    clients[tid].verify_and_deploy(
+                        r_tampered["proof_obj"],
+                        expected_round_idx=offset,
+                        expected_clients=tenant_ids,
+                    )
+                    for tid in tenant_ids
+                ]
+                all_rejected = all(not v.ok for v in verdicts)
+                weights_preserved = all(
+                    torch.allclose(clients[tid].deployed_flat_params, ref_weights)
+                    for tid in tenant_ids
+                )
+                trials.append(
+                    {
+                        "round": offset,
+                        "tamper_mode": mode,
+                        "all_tenants_rejected": bool(all_rejected),
+                        "weights_preserved_on_rollback": bool(weights_preserved),
+                        "verify_ms_mean": round(
+                            float(np.mean([v.verify_time_ms for v in verdicts])), 3
+                        ),
+                        "reasons": [v.reason for v in verdicts],
+                    }
+                )
 
     tamper_trials = [t for t in trials if t["tamper_mode"] != "none_honest"]
     detected_count = sum(1 for t in tamper_trials if t["all_tenants_rejected"])
@@ -644,7 +758,24 @@ def main() -> int:
         default=None,
         help="Override number of live FL rounds (default: 10 for --demo, 12 for full run)",
     )
+    parser.add_argument(
+        "--insecure-deterministic-keys",
+        action="store_true",
+        help="Opt into legacy deterministic keys for simulation replay (disabled by default).",
+    )
+    parser.add_argument(
+        "--no-tls",
+        action="store_true",
+        help="Disable mutual TLS (use plain localhost HTTP instead of HTTPS/mTLS).",
+    )
+    parser.add_argument(
+        "--certs-dir",
+        type=Path,
+        default=REPO_ROOT / "testbed" / "certs",
+        help="Directory holding CA/server/helper/client mTLS certificates.",
+    )
     args = parser.parse_args()
+    use_tls = not bool(args.no_tls)
 
     out_dir = REPO_ROOT / "results" / "08_live"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -653,7 +784,8 @@ def main() -> int:
     local_epochs = 1
 
     print(
-        f"[Step 08] Mode={'DEMO' if args.demo else 'FULL'} | seeds={seeds} | rounds={rounds}",
+        f"[Step 08] Mode={'DEMO' if args.demo else 'FULL'} | TLS={'mTLS' if use_tls else 'HTTP'} "
+        f"| seeds={seeds} | rounds={rounds}",
         flush=True,
     )
 
@@ -674,7 +806,7 @@ def main() -> int:
             build_live_gru(len(bundle.feature_names)), dummy_policy
         )
 
-        # Scenario 1: Honest Full TrustFed-SDN (Adaptive DP + Verifiable SecAgg + Robust Screen)
+        # Scenario 1: Honest Full TrustFed-SDN (Adaptive DP + Verifiable SecAgg + 2PC Screen)
         h_rows, h_sum = run_live_fl_scenario(
             bundle,
             scenario_name="honest_full",
@@ -686,6 +818,9 @@ def main() -> int:
             malicious_from_round=None,
             seed=seed,
             worker=deploy_worker,
+            insecure_deterministic_keys=args.insecure_deterministic_keys,
+            use_tls=use_tls,
+            certs_dir=args.certs_dir,
         )
         all_round_rows.extend(h_rows)
         honest_summaries.append(h_sum)
@@ -702,6 +837,9 @@ def main() -> int:
             use_verifiable_secagg=True,
             malicious_from_round=4,
             seed=seed,
+            insecure_deterministic_keys=args.insecure_deterministic_keys,
+            use_tls=use_tls,
+            certs_dir=args.certs_dir,
         )
         all_round_rows.extend(md_rows)
         mal_def_summaries.append(md_sum)
@@ -717,6 +855,9 @@ def main() -> int:
             use_verifiable_secagg=False,
             malicious_from_round=4,
             seed=seed,
+            insecure_deterministic_keys=args.insecure_deterministic_keys,
+            use_tls=use_tls,
+            certs_dir=args.certs_dir,
         )
         all_round_rows.extend(mr_rows)
         mal_raw_summaries.append(mr_sum)
@@ -732,7 +873,13 @@ def main() -> int:
         )
 
     assert last_bundle is not None and last_deployed_weights is not None
-    tamper_demo = run_tamper_rejection_demo(last_bundle, seed=seeds[0])
+    tamper_demo = run_tamper_rejection_demo(
+        last_bundle,
+        seed=seeds[0],
+        insecure_deterministic_keys=args.insecure_deterministic_keys,
+        use_tls=use_tls,
+        certs_dir=args.certs_dir,
+    )
     mit_stats = run_live_mitigation_evaluation(
         last_bundle, last_deployed_weights, blocklist_dir=out_dir
     )

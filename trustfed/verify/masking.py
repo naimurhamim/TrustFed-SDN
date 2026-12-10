@@ -25,6 +25,15 @@ MODULUS_M: int = 1 << MODULUS_BITS  # 281,474,976,710,656 (6 bytes per parameter
 _MODULUS_MASK: int = MODULUS_M - 1
 
 
+@dataclass(frozen=True)
+class TenantPublicKeyBundle:
+    """Public-only cryptographic identity bundle published by one tenant during setup."""
+
+    client_id: str
+    x25519_public_bytes: bytes
+    ed25519_public_bytes: bytes
+
+
 @dataclass
 class TenantKeyMaterial:
     """Private and public cryptographic key material held locally by one tenant."""
@@ -34,6 +43,14 @@ class TenantKeyMaterial:
     x25519_public_bytes: bytes
     ed25519_private: ed25519.Ed25519PrivateKey
     ed25519_public_bytes: bytes
+
+    def public_bundle(self) -> TenantPublicKeyBundle:
+        """Export only the public keys (never leaks private key material)."""
+        return TenantPublicKeyBundle(
+            client_id=self.client_id,
+            x25519_public_bytes=self.x25519_public_bytes,
+            ed25519_public_bytes=self.ed25519_public_bytes,
+        )
 
 
 @dataclass
@@ -52,15 +69,79 @@ def _hkdf_like_sha256(ikm: bytes, salt: bytes, info: bytes) -> bytes:
     return okm
 
 
+def generate_local_tenant_key(
+    client_id: str,
+    *,
+    insecure_deterministic_seed: int | None = None,
+) -> TenantKeyMaterial:
+    """Generate `X25519` + `Ed25519` keypairs locally on a single tenant.
+
+    By default (`insecure_deterministic_seed=None`), keys are sampled independently from
+    the OS CSPRNG via `cryptography` `.generate()` so neither peers nor any coordinator can
+    predict or reconstruct another tenant's private key. Deterministic key derivation is only
+    activated when explicitly requested for legacy unit/reproducibility simulations.
+    """
+    cid = str(client_id)
+    if insecure_deterministic_seed is None:
+        x_priv = x25519.X25519PrivateKey.generate()
+        ed_priv = ed25519.Ed25519PrivateKey.generate()
+    else:
+        seed_int = int(insecure_deterministic_seed)
+        seed_x = hashlib.sha256(f"trustfed:x25519:{seed_int}:{cid}".encode()).digest()
+        seed_ed = hashlib.sha256(f"trustfed:ed25519:{seed_int}:{cid}".encode()).digest()
+        x_priv = x25519.X25519PrivateKey.from_private_bytes(seed_x)
+        ed_priv = ed25519.Ed25519PrivateKey.from_private_bytes(seed_ed)
+
+    x_pub = x_priv.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    ed_pub = ed_priv.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PublicFormat.Raw,
+    )
+    return TenantKeyMaterial(
+        client_id=cid,
+        x25519_private=x_priv,
+        x25519_public_bytes=x_pub,
+        ed25519_private=ed_priv,
+        ed25519_public_bytes=ed_pub,
+    )
+
+
+def build_public_registry(
+    public_bundles: Sequence[TenantPublicKeyBundle | TenantKeyMaterial],
+) -> TenantPublicRegistry:
+    """Assemble a public-only `TenantPublicRegistry` from tenant public key bundles."""
+    bundles = [
+        item.public_bundle() if isinstance(item, TenantKeyMaterial) else item
+        for item in public_bundles
+    ]
+    ordered_ids = tuple(sorted(str(b.client_id) for b in bundles))
+    if len(ordered_ids) != len(set(ordered_ids)):
+        raise ValueError("Duplicate client_ids provided to build_public_registry.")
+    if len(ordered_ids) < 2:
+        raise ValueError("Pairwise masking requires at least 2 clients.")
+
+    by_id = {str(b.client_id): b for b in bundles}
+    return TenantPublicRegistry(
+        client_ids=ordered_ids,
+        x25519_public={cid: by_id[cid].x25519_public_bytes for cid in ordered_ids},
+        ed25519_public={cid: by_id[cid].ed25519_public_bytes for cid in ordered_ids},
+    )
+
+
 def generate_tenant_keys(
     client_ids: Sequence[str],
+    *,
+    insecure_deterministic_keys: bool = False,
     seed: int = 0,
-) -> tuple[dict[str, TenantKeyMaterial], TenantPublicRegistry, bytes]:
-    """Deterministically provision `X25519` + `Ed25519` keypairs and a tenant-only group key.
+) -> tuple[dict[str, TenantKeyMaterial], TenantPublicRegistry]:
+    """Provision per-tenant `X25519` + `Ed25519` keypairs and public-only registry (`L-02`).
 
-    Note: The aggregator server ONLY receives `TenantPublicRegistry` (public keys) and never
-    sees `key_materials` or `group_key`. In live deployment (`Step 08`), each tenant generates
-    its own random keypairs locally and runs an encrypted key-exchange setup with peers.
+    By default (`insecure_deterministic_keys=False`), every tenant generates independent
+    OS-random private keys locally without sharing any symmetric `group_key`. Only public
+    keys are placed into `TenantPublicRegistry`.
     """
     ordered_ids = tuple(sorted(str(cid) for cid in client_ids))
     if len(ordered_ids) != len(set(ordered_ids)):
@@ -68,54 +149,13 @@ def generate_tenant_keys(
     if len(ordered_ids) < 2:
         raise ValueError("Pairwise masking requires at least 2 clients.")
 
-    materials: dict[str, TenantKeyMaterial] = {}
-    x_pub_map: dict[str, bytes] = {}
-    ed_pub_map: dict[str, bytes] = {}
-
-    for cid in ordered_ids:
-        seed_x = hashlib.sha256(f"trustfed:x25519:{seed}:{cid}".encode()).digest()
-        seed_ed = hashlib.sha256(f"trustfed:ed25519:{seed}:{cid}".encode()).digest()
-
-        x_priv = x25519.X25519PrivateKey.from_private_bytes(seed_x)
-        x_pub = x_priv.public_key().public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw,
-        )
-        ed_priv = ed25519.Ed25519PrivateKey.from_private_bytes(seed_ed)
-        ed_pub = ed_priv.public_key().public_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PublicFormat.Raw,
-        )
-        materials[cid] = TenantKeyMaterial(
-            client_id=cid,
-            x25519_private=x_priv,
-            x25519_public_bytes=x_pub,
-            ed25519_private=ed_priv,
-            ed25519_public_bytes=ed_pub,
-        )
-        x_pub_map[cid] = x_pub
-        ed_pub_map[cid] = ed_pub
-
-    registry = TenantPublicRegistry(
-        client_ids=ordered_ids,
-        x25519_public=x_pub_map,
-        ed25519_public=ed_pub_map,
-    )
-
-    # Derive a shared tenant-only group key from pairwise DH secrets (unknown to server)
-    pairwise_digest = hashlib.sha256()
-    for idx_i in range(len(ordered_ids)):
-        for idx_j in range(idx_i + 1, len(ordered_ids)):
-            ci, cj = ordered_ids[idx_i], ordered_ids[idx_j]
-            peer_pub = x25519.X25519PublicKey.from_public_bytes(x_pub_map[cj])
-            shared_raw = materials[ci].x25519_private.exchange(peer_pub)
-            pairwise_digest.update(shared_raw)
-    group_key = _hkdf_like_sha256(
-        pairwise_digest.digest(),
-        salt=b"trustfed-sdn-step06-group-key",
-        info=f"seed={seed}|n={len(ordered_ids)}".encode(),
-    )
-    return materials, registry, group_key
+    det_seed = int(seed) if insecure_deterministic_keys else None
+    materials = {
+        cid: generate_local_tenant_key(cid, insecure_deterministic_seed=det_seed)
+        for cid in ordered_ids
+    }
+    registry = build_public_registry([materials[cid].public_bundle() for cid in ordered_ids])
+    return materials, registry
 
 
 def compute_pairwise_shared_secret(

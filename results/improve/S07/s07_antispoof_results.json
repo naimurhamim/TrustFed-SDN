@@ -1,0 +1,82 @@
+{
+  "timestamp_utc": "2026-12-10T04:55:20.116559+00:00",
+  "tenants_tested": 3,
+  "legacy_benign_collateral_block_pct": 100.0,
+  "hardened_benign_collateral_block_pct": 0.0,
+  "all_tenants_antispoof_rules_installed": true,
+  "all_tenants_attacker_hard_blocked": true,
+  "tenants": [
+    {
+      "tenant_id": "tenant_1_finance",
+      "switch": "s1",
+      "pre_benign_reachable": true,
+      "legacy_ip_only_benign_collateral_blocked": true,
+      "legacy_benign_loss_pct": 100.0,
+      "hardened_antispoof_rules_count": 2,
+      "hardened_spoof_packets_dropped": 118,
+      "hardened_benign_reachable": true,
+      "hardened_benign_loss_pct": 0.0,
+      "hardened_benign_rtt_ms": 0.533,
+      "tier_rate_limit_mode": "ovs_meter_rate_limit",
+      "tier_rate_limit_ms": 141.732,
+      "tier_rate_limit_benign_ok": true,
+      "tier_drop_mode": "ovs_cli_drop",
+      "tier_drop_ms": 83.017,
+      "tier_drop_attacker_loss_pct": 100.0,
+      "tier_drop_benign_ok": true,
+      "controller_security_counters": {
+        "spoofed_dropped_total": 4,
+        "pktin_rate_limited_total": 0,
+        "spoof_drop_events": 4
+      }
+    },
+    {
+      "tenant_id": "tenant_2_healthcare",
+      "switch": "s2",
+      "pre_benign_reachable": true,
+      "legacy_ip_only_benign_collateral_blocked": true,
+      "legacy_benign_loss_pct": 100.0,
+      "hardened_antispoof_rules_count": 2,
+      "hardened_spoof_packets_dropped": 118,
+      "hardened_benign_reachable": true,
+      "hardened_benign_loss_pct": 0.0,
+      "hardened_benign_rtt_ms": 0.523,
+      "tier_rate_limit_mode": "ovs_meter_rate_limit",
+      "tier_rate_limit_ms": 130.485,
+      "tier_rate_limit_benign_ok": true,
+      "tier_drop_mode": "ovs_cli_drop",
+      "tier_drop_ms": 100.661,
+      "tier_drop_attacker_loss_pct": 100.0,
+      "tier_drop_benign_ok": true,
+      "controller_security_counters": {
+        "spoofed_dropped_total": 6,
+        "pktin_rate_limited_total": 0,
+        "spoof_drop_events": 6
+      }
+    },
+    {
+      "tenant_id": "tenant_3_education",
+      "switch": "s3",
+      "pre_benign_reachable": true,
+      "legacy_ip_only_benign_collateral_blocked": true,
+      "legacy_benign_loss_pct": 100.0,
+      "hardened_antispoof_rules_count": 2,
+      "hardened_spoof_packets_dropped": 118,
+      "hardened_benign_reachable": true,
+      "hardened_benign_loss_pct": 0.0,
+      "hardened_benign_rtt_ms": 0.127,
+      "tier_rate_limit_mode": "ovs_meter_rate_limit",
+      "tier_rate_limit_ms": 115.998,
+      "tier_rate_limit_benign_ok": true,
+      "tier_drop_mode": "ovs_cli_drop",
+      "tier_drop_ms": 93.37,
+      "tier_drop_attacker_loss_pct": 100.0,
+      "tier_drop_benign_ok": true,
+      "controller_security_counters": {
+        "spoofed_dropped_total": 6,
+        "pktin_rate_limited_total": 0,
+        "spoof_drop_events": 6
+      }
+    }
+  ]
+}
