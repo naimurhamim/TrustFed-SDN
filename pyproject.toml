@@ -4,14 +4,40 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trustfed-sdn"
-version = "0.1.0"
+version = "2.0.0"
 description = "Privacy-preserving, verifiable, poisoning-robust federated learning for cross-tenant threat detection in SDN-enabled cloud networks."
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
 authors = [
-    { name = "Pritom Kumar Bhowmik" },
     { name = "MD Naimur Rashid" },
+    { name = "Pritom Kumar Bhowmik" },
     { name = "Saurav Chandra Das" },
+]
+keywords = [
+    "federated-learning",
+    "software-defined-networking",
+    "intrusion-detection",
+    "differential-privacy",
+    "secure-aggregation",
+    "byzantine-robustness",
+    "openflow",
+    "openvswitch",
+    "privacy-preserving-ml",
+    "network-security",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: System :: Networking",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
     "numpy>=1.26",
@@ -32,6 +58,13 @@ dev = [
     "ruff>=0.4",
     "black>=24.0",
 ]
+
+[project.urls]
+Homepage = "https://trustfed.naimurrashid.dev/"
+Repository = "https://github.com/naimurhamim/TrustFed-SDN"
+Documentation = "https://github.com/naimurhamim/TrustFed-SDN/tree/main/docs"
+Changelog = "https://github.com/naimurhamim/TrustFed-SDN/blob/main/CHANGELOG.md"
+"Bug Tracker" = "https://github.com/naimurhamim/TrustFed-SDN/issues"
 
 [tool.setuptools.packages.find]
 include = ["trustfed*"]

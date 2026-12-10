@@ -1,0 +1,30 @@
+name: CI Lint & Format
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  lint-and-format:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ruff and Black
+        run: python -m pip install --no-cache-dir ruff black
+
+      - name: Run Ruff linter
+        run: ruff check trustfed scripts tests testbed demo
+
+      - name: Run Black format check
+        run: black --check trustfed scripts tests testbed demo

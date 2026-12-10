@@ -1,0 +1,33 @@
+name: Bug Report
+description: Report a reproducible bug, test failure, or live testbed issue in TrustFed-SDN.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for helping improve TrustFed-SDN! Please check `docs/ARCHITECTURE.md` and `docs/DEVIATIONS.md` before submitting.
+  - type: input
+    id: component
+    attributes:
+      label: Affected Module / Command
+      placeholder: "e.g., trustfed/verify/, demo/studio_server.py, make.cmd check"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened?
+      description: Clear description of the unexpected behavior or traceback.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction Steps & Environment
+      description: OS (Windows/Ubuntu 22.04), Python version, PyTorch/CUDA version, and exact commands run.
+      placeholder: |
+        - OS: Windows 11 / Ubuntu 22.04
+        - Python: 3.12
+        - Command: .\.venv\Scripts\python.exe ...
+    validations:
+      required: true
