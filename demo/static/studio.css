@@ -36,31 +36,31 @@
 }
 
 :root[data-theme="light"] {
-  --bg:            #F1F5F9;
-  --bg-alt:        #F8FAFC;
-  --surface:       #FFFFFF;
-  --surface-2:     #F8FAFC;
-  --surface-3:     #F1F5F9;
-  --border:        #E2E8F0;
-  --border-strong: #CBD5E1;
-  --text:          #0F172A;
-  --text-dim:      #475569;
-  --text-faint:    #64748B;
+  --bg:            #EFE8D5;
+  --bg-alt:        #F5EFE0;
+  --surface:       #FBF7EC;
+  --surface-2:     #F4ECDA;
+  --surface-3:     #EAE0C8;
+  --border:        #DFD4B8;
+  --border-strong: #CBBDA0;
+  --text:          #231E16;
+  --text-dim:      #53493B;
+  --text-faint:    #7A6E5C;
 
   --accent-1:      #BE123C;
   --accent-2:      #BE123C;
   --accent-soft:   rgba(190, 18, 60, 0.08);
   --accent-border: rgba(190, 18, 60, 0.28);
-  --accent-green:  #059669;
-  --green-soft:    rgba(5, 150, 105, 0.10);
-  --green-border:  rgba(5, 150, 105, 0.32);
-  --accent-amber:  #D97706;
-  --amber-soft:    rgba(217, 119, 6, 0.10);
-  --accent-blue:   #0284C7;
-  --blue-soft:     rgba(2, 132, 199, 0.10);
+  --accent-green:  #047857;
+  --green-soft:    rgba(4, 120, 87, 0.10);
+  --green-border:  rgba(4, 120, 87, 0.30);
+  --accent-amber:  #B45309;
+  --amber-soft:    rgba(180, 83, 9, 0.10);
+  --accent-blue:   #0369A1;
+  --blue-soft:     rgba(3, 105, 161, 0.10);
 
-  --btn-primary-bg:   #0F172A;
-  --btn-primary-text: #FFFFFF;
+  --btn-primary-bg:   #231E16;
+  --btn-primary-text: #FBF7EC;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -73,12 +73,15 @@ html, body {
   font-family: var(--font-body);
   font-size: 13.5px;
   -webkit-font-smoothing: antialiased;
+  transition: background 0.25s ease, color 0.25s ease;
 }
 
 button { font-family: inherit; }
 
 /* Shell locked to 100vh on desktop so nothing scrolls away */
 .studio-shell {
+  position: relative;
+  z-index: 1;
   height: 100vh;
   width: 100vw;
   overflow: hidden;

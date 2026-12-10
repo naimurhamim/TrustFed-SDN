@@ -9,12 +9,16 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   applyLogos(html.getAttribute("data-theme") || "dark");
 
-  document.getElementById("themeToggleBtn")?.addEventListener("click", () => {
-    const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    html.setAttribute("data-theme", next);
-    localStorage.setItem("theme", next);
-    applyLogos(next);
-  });
+  const themeBtn = document.getElementById("themeToggleBtn");
+  if (themeBtn && !themeBtn.dataset.themeBound) {
+    themeBtn.dataset.themeBound = "1";
+    themeBtn.addEventListener("click", () => {
+      const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      html.setAttribute("data-theme", next);
+      localStorage.setItem("theme", next);
+      applyLogos(next);
+    });
+  }
 
   /* View Switcher (Option A <-> Option B <-> Option C) */
   const switchBtns = document.querySelectorAll(".switch-btn[data-view]");

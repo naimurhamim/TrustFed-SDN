@@ -1,174 +1,209 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090B10">
   <title>TrustFed-SDN · Control Center</title>
   <link rel="icon" type="image/png" href="images/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/theme-common.css">
   <link rel="stylesheet" href="/hub.css">
+  <script>
+    (function () {
+      var saved = localStorage.getItem("theme") || "dark";
+      document.documentElement.setAttribute("data-theme", saved);
+    })();
+  </script>
 </head>
-<body>
-  <header class="hub-bar">
-    <div class="hub-brand">
-      <img src="images/logo.png" alt="TrustFed-SDN" class="hub-logo">
-      <div>
-        <div class="hub-title">TrustFed-SDN v2.0 · Control Center</div>
-        <div class="hub-sub">Unified Defense Inventory &amp; Live SDN Command Hub</div>
+<body data-enable-robot="true">
+  <div class="grain" aria-hidden="true"></div>
+  <canvas id="ambientCanvas" class="ambient-canvas" aria-hidden="true"></canvas>
+
+  <div class="ui-stage">
+    <header class="hub-bar">
+      <div class="hub-brand">
+        <img src="images/logo.png" alt="TrustFed-SDN" class="hub-logo" data-brand-logo>
+        <div>
+          <div class="hub-title">TrustFed<span class="brand-accent">-SDN</span> v2.0 · Control Center</div>
+          <div class="hub-sub">Unified Defense Inventory &amp; Live SDN Command Hub</div>
+        </div>
       </div>
-    </div>
 
-    <div class="telemetry-strip">
-      <span class="t-chip">RAM Free <strong id="t-ram">-- GB</strong></span>
-      <span class="t-chip">CPU <strong id="t-cpu">--%</strong></span>
-      <span class="t-chip">VMware <strong id="t-vm">--</strong></span>
-      <span class="t-chip">LAN IP <strong id="t-ip">--</strong></span>
-      <span class="t-chip">Phones <strong id="t-phones">0/4</strong></span>
-      <span class="t-chip">PIN <strong id="t-pin">----</strong></span>
-    </div>
+      <div class="telemetry-strip">
+        <span class="t-chip">RAM Free <strong id="t-ram">-- GB</strong></span>
+        <span class="t-chip">CPU <strong id="t-cpu">--%</strong></span>
+        <span class="t-chip">VMware <strong id="t-vm">--</strong></span>
+        <span class="t-chip">LAN IP <strong id="t-ip">--</strong></span>
+        <span class="t-chip">Phones <strong id="t-phones">0/4</strong></span>
+        <span class="t-chip">PIN <strong id="t-pin">----</strong></span>
+      </div>
 
-    <button id="btn-shutdown" class="btn btn-danger" title="Stop background server cleanly">
-      Shutdown Server
-    </button>
-  </header>
-
-  <div id="hub-banner" class="hub-banner">Command Center Ready (Localhost Protected).</div>
-
-  <main class="inventory-grid">
-    <!-- Card 1: Visual Studio -->
-    <article class="inv-card accent-blue">
-      <div class="card-top">
-        <div class="icon-badge blue">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+      <div class="hub-actions-right">
+        <button id="themeToggleBtn" class="theme-icon-btn" type="button" aria-label="Toggle reading light and dark theme" title="Toggle Dark / Warm Reading Light theme">
+          <svg class="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
           </svg>
-        </div>
-        <span class="pill pill-blue">ONLINE</span>
-      </div>
-      <h2>Visual Studio (Options A–C)</h2>
-      <p>Interactive 5-step SDN pipeline, real PCAP/Flow AI Inspector, FL Poisoning/SecAgg Lab, and Ubuntu VM Step Console.</p>
-      <div class="card-actions">
-        <a href="/" class="btn btn-primary btn-full">Open Visual Studio</a>
-      </div>
-    </article>
-
-    <!-- Card 2: Live LAN Arena & Mobile QR -->
-    <article class="inv-card accent-green">
-      <div class="card-top">
-        <div class="icon-badge green">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>
+          <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
           </svg>
-        </div>
-        <span id="c-arena-pill" class="pill pill-local">LOCAL ENGINE</span>
+        </button>
+        <button id="btn-shutdown" class="btn btn-danger" title="Stop background server cleanly">
+          Shutdown Server
+        </button>
       </div>
-      <h2>Live LAN Arena &amp; Mobile QR</h2>
-      <p>Scan on phones for 4 live interactive roles (T1–T3 + Red-Team + Insider Toggle) plus unlimited spectators.</p>
-      <div class="qr-mini-row">
-        <img src="/api/arena/qr.svg" alt="Mobile Join QR" class="qr-mini">
-        <div class="qr-meta">
-          <code id="c-join-url">http://127.0.0.1:8050/mobile</code>
-          <span class="muted-sm">Slots: <strong id="c-slots">0 / 4 Claimed</strong> · Spectators: <strong id="c-spec">0</strong></span>
-        </div>
-      </div>
-      <div class="card-actions split">
-        <a href="/arena" class="btn btn-green">Open Arena</a>
-        <button id="btn-copy-mob" class="btn btn-outline">Copy QR URL</button>
-      </div>
-    </article>
+    </header>
 
-    <!-- Card 3: Thesis Monograph Website -->
-    <article class="inv-card accent-purple">
-      <div class="card-top">
-        <div class="icon-badge purple">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-          </svg>
+    <div id="hub-banner" class="hub-banner">Command Center Ready (Localhost Protected).</div>
+
+    <main class="inventory-grid">
+      <!-- Card 1: Visual Studio -->
+      <article class="inv-card accent-blue">
+        <div class="card-top">
+          <div class="icon-badge blue">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+            </svg>
+          </div>
+          <span class="pill pill-blue">ONLINE</span>
         </div>
-        <span id="c-site-pill" class="pill pill-muted">OFFLINE STOPPED</span>
-      </div>
-      <h2>Thesis Monograph Website</h2>
-      <p>Run the complete 10-chapter thesis site offline on localhost (:8080) or jump to the public Cloudflare deployment.</p>
-      <div class="card-actions split">
-        <button id="btn-site-toggle" class="btn btn-primary">Start &amp; Open (:8080)</button>
-        <a href="https://trustfed.naimurrashid.dev/" target="_blank" rel="noopener" class="btn btn-outline">Open Live Online</a>
-      </div>
-    </article>
-
-    <!-- Card 4: Ubuntu 22.04 Live Mininet VM -->
-    <article class="inv-card accent-amber">
-      <div class="card-top">
-        <div class="icon-badge amber">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="7" cy="12" r="1"/><path d="M12 12h6"/>
-          </svg>
+        <h2>Visual Studio (Options A–C)</h2>
+        <p>Interactive 5-step SDN pipeline, real PCAP/Flow AI Inspector, FL Poisoning/SecAgg Lab, and Ubuntu VM Step Console.</p>
+        <div class="card-actions">
+          <a href="/" class="btn btn-primary btn-full">Open Visual Studio</a>
         </div>
-        <span id="c-vm-pill" class="pill pill-muted">STOPPED</span>
-      </div>
-      <h2>Ubuntu 22.04 Mininet VM</h2>
-      <p id="c-vm-desc">Checking VMware safety telemetry...</p>
-      <div class="card-actions split">
-        <button id="btn-vm-prep" class="btn btn-amber">Prepare Live VM</button>
-        <button id="btn-vm-halt" class="btn btn-outline">Stop &amp; Suspend</button>
-      </div>
-    </article>
+      </article>
 
-    <!-- Card 5: 3-Laptop LAN mTLS FL -->
-    <article class="inv-card accent-cyan">
-      <div class="card-top">
-        <div class="icon-badge cyan">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
-          </svg>
+      <!-- Card 2: Live LAN Arena & Mobile QR -->
+      <article class="inv-card accent-green">
+        <div class="card-top">
+          <div class="icon-badge green">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>
+            </svg>
+          </div>
+          <span id="c-arena-pill" class="pill pill-local">LOCAL ENGINE</span>
         </div>
-        <span class="pill pill-blue">mTLS 2PC</span>
-      </div>
-      <h2>3-Laptop LAN mTLS FL (DEMO-3L)</h2>
-      <p>Mutual-TLS 2PC Matrix Beaver screening &amp; Commit-Reveal SecAgg over <code>0.0.0.0:8443–8445</code>.</p>
-      <div class="card-actions split">
-        <button id="btn-lan-smoke" class="btn btn-primary">Run 1-Laptop Smoke</button>
-        <button id="btn-lan-agg" class="btn btn-outline">Start Aggregator</button>
-      </div>
-    </article>
-
-    <!-- Card 6: Verification & Project Artifacts -->
-    <article class="inv-card accent-slate">
-      <div class="card-top">
-        <div class="icon-badge slate">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-          </svg>
+        <h2>Live LAN Arena &amp; Mobile QR</h2>
+        <p>Scan on phones for 4 live interactive roles (T1–T3 + Red-Team + Insider Toggle) plus unlimited spectators.</p>
+        <div class="qr-mini-row">
+          <img src="/api/arena/qr.svg" alt="Mobile Join QR" class="qr-mini">
+          <div class="qr-meta">
+            <code id="c-join-url">http://127.0.0.1:8050/mobile</code>
+            <span class="muted-sm">Slots: <strong id="c-slots">0 / 4 Claimed</strong> · Spectators: <strong id="c-spec">0</strong></span>
+          </div>
         </div>
-        <span id="c-task-pill" class="pill pill-muted">IDLE</span>
-      </div>
-      <h2>Health Tests &amp; Artifacts</h2>
-      <p>Run full lint + 119 pytest checks, fast CLI E2E demo, or browse generated PNG plots and thesis docs.</p>
-      <div class="card-actions split">
-        <button id="btn-make-check" class="btn btn-green">Run Tests (check)</button>
-        <button id="btn-quick-demo" class="btn btn-outline">CLI Quick Demo</button>
-      </div>
-      <div class="folder-row">
-        <button class="btn btn-xs btn-outline btn-folder" data-folder="results">Results</button>
-        <button class="btn btn-xs btn-outline btn-folder" data-folder="figures">Figures</button>
-        <button class="btn btn-xs btn-outline btn-folder" data-folder="docs">Docs</button>
-        <button class="btn btn-xs btn-outline btn-folder" data-folder="root">Project Root</button>
-      </div>
-    </article>
-  </main>
+        <div class="card-actions split">
+          <a href="/arena" class="btn btn-green">Open Arena</a>
+          <button id="btn-copy-mob" class="btn btn-outline">Copy QR URL</button>
+        </div>
+      </article>
 
-  <section class="console-drawer">
-    <div class="console-head">
-      <div>
-        <strong>Live Background Task Console</strong>
-        <span id="console-task-name" class="muted-mono">No active task</span>
-      </div>
-      <div class="console-btns">
-        <button id="btn-task-stop" class="btn btn-xs btn-danger">Stop Task</button>
-        <button id="btn-task-clear" class="btn btn-xs btn-outline">Clear</button>
-      </div>
-    </div>
-    <pre id="console-output" class="console-pre">Ready.</pre>
-  </section>
+      <!-- Card 3: Thesis Monograph Website -->
+      <article class="inv-card accent-purple">
+        <div class="card-top">
+          <div class="icon-badge purple">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+            </svg>
+          </div>
+          <span id="c-site-pill" class="pill pill-muted">OFFLINE STOPPED</span>
+        </div>
+        <h2>Thesis Monograph Website</h2>
+        <p>Run the complete 10-chapter thesis site offline on localhost (:8080) or jump to the public Cloudflare deployment.</p>
+        <div class="card-actions split">
+          <button id="btn-site-toggle" class="btn btn-primary">Start &amp; Open (:8080)</button>
+          <a href="https://trustfed.naimurrashid.dev/" target="_blank" rel="noopener" class="btn btn-outline">Open Live Online</a>
+        </div>
+      </article>
 
+      <!-- Card 4: Ubuntu 22.04 Live Mininet VM -->
+      <article class="inv-card accent-amber">
+        <div class="card-top">
+          <div class="icon-badge amber">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="7" cy="12" r="1"/><path d="M12 12h6"/>
+            </svg>
+          </div>
+          <span id="c-vm-pill" class="pill pill-muted">STOPPED</span>
+        </div>
+        <h2>Ubuntu 22.04 Mininet VM</h2>
+        <p id="c-vm-desc">Checking VMware safety telemetry...</p>
+        <div class="card-actions split">
+          <button id="btn-vm-prep" class="btn btn-amber">Prepare Live VM</button>
+          <button id="btn-vm-halt" class="btn btn-outline">Stop &amp; Suspend</button>
+        </div>
+      </article>
+
+      <!-- Card 5: 3-Laptop LAN mTLS FL -->
+      <article class="inv-card accent-cyan">
+        <div class="card-top">
+          <div class="icon-badge cyan">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+            </svg>
+          </div>
+          <span class="pill pill-blue">mTLS 2PC</span>
+        </div>
+        <h2>3-Laptop LAN mTLS FL (DEMO-3L)</h2>
+        <p>Mutual-TLS 2PC Matrix Beaver screening &amp; Commit-Reveal SecAgg over <code>0.0.0.0:8443–8445</code>.</p>
+        <div class="card-actions split">
+          <button id="btn-lan-smoke" class="btn btn-primary">Run 1-Laptop Smoke</button>
+          <button id="btn-lan-agg" class="btn btn-outline">Start Aggregator</button>
+        </div>
+      </article>
+
+      <!-- Card 6: Verification & Project Artifacts -->
+      <article class="inv-card accent-slate">
+        <div class="card-top">
+          <div class="icon-badge slate">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
+          </div>
+          <span id="c-task-pill" class="pill pill-muted">IDLE</span>
+        </div>
+        <h2>Health Tests &amp; Artifacts</h2>
+        <p>Run full lint + 121 pytest checks, fast CLI E2E demo, or browse generated PNG plots and thesis docs.</p>
+        <div class="card-actions split">
+          <button id="btn-make-check" class="btn btn-green">Run Tests (check)</button>
+          <button id="btn-quick-demo" class="btn btn-outline">CLI Quick Demo</button>
+        </div>
+        <div class="folder-row">
+          <button class="btn btn-xs btn-outline btn-folder" data-folder="results">Results</button>
+          <button class="btn btn-xs btn-outline btn-folder" data-folder="figures">Figures</button>
+          <button class="btn btn-xs btn-outline btn-folder" data-folder="docs">Docs</button>
+          <button class="btn btn-xs btn-outline btn-folder" data-folder="root">Project Root</button>
+        </div>
+      </article>
+    </main>
+
+    <section class="console-drawer">
+      <div class="console-head">
+        <div>
+          <strong>Live Background Task Console</strong>
+          <span id="console-task-name" class="muted-mono">No active task</span>
+        </div>
+        <div class="console-btns">
+          <button id="btn-task-stop" class="btn btn-xs btn-danger">Stop Task</button>
+          <button id="btn-task-clear" class="btn btn-xs btn-outline">Clear</button>
+        </div>
+      </div>
+      <pre id="console-output" class="console-pre">Ready.</pre>
+    </section>
+  </div>
+
+  <script src="/theme-common.js" defer></script>
   <script src="/hub.js" defer></script>
 </body>
 </html>

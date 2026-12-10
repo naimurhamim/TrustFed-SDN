@@ -1,10 +1,15 @@
 {
-  "name": "TrustFed-SDN Live Defense",
-  "short_name": "TrustFed",
+  "name": "TrustFed-SDN Mobile Arena",
+  "short_name": "TrustFed SDN",
   "start_url": "/mobile",
-  "scope": "/",
   "display": "standalone",
-  "background_color": "#0b1120",
-  "theme_color": "#0f172a",
-  "description": "Live Multi-Tenant Federated SDN Attack & Defense Mobile Controller"
+  "background_color": "#090B10",
+  "theme_color": "#E11D48",
+  "icons": [
+    {
+      "src": "/images/logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
 }
