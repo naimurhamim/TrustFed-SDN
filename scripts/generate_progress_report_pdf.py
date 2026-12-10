@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""Generate a structured, publication-grade PDF Progress Report (Steps 00 to 10, v1.0)
+"""Generate a structured, publication-grade PDF Progress Report (Steps 00 to 10, v1.0 + v2.0)
 for the TrustFed-SDN thesis project using embedded high-resolution figures and
 Microsoft Edge / Chrome headless PDF rendering.
 
@@ -69,6 +69,16 @@ def build_report_html() -> str:
     fig06_uri = img_to_data_uri(REPO_ROOT / "figures" / "fig06_e7_live_sdn_testbed.png")
     fig07_uri = img_to_data_uri(REPO_ROOT / "figures" / "fig07_e8_scalability.png")
     fig08_uri = img_to_data_uri(REPO_ROOT / "figures" / "fig08_e9_e10_transfer_sensitivity.png")
+    v2_l03_uri = img_to_data_uri(REPO_ROOT / "results" / "improve" / "L03" / "pareto_r4.png")
+    v2_d04_uri = img_to_data_uri(
+        REPO_ROOT / "results" / "improve" / "D04" / "fig_d04_episodes_and_hardening.png"
+    )
+    v2_l05_uri = img_to_data_uri(
+        REPO_ROOT / "results" / "improve" / "L05" / "fig_l05_n10_significance.png"
+    )
+    v2_d07_uri = img_to_data_uri(
+        REPO_ROOT / "results" / "improve" / "D07" / "fig_d07_ablation_vs_poison.png"
+    )
     qr_uri = img_to_data_uri(REPO_ROOT / "figures" / "qr" / "trustfed_qr.png")
 
     logo_html = (
@@ -84,7 +94,7 @@ def build_report_html() -> str:
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>TrustFed-SDN — Thesis Final Progress &amp; Release Report (Steps 00 to 10, v1.0)</title>
+  <title>TrustFed-SDN &mdash; Thesis Final Progress &amp; Release Report (Steps 00 to 10, v1.0 + v2.0)</title>
   <style>
     @page {{
       size: A4 portrait;
@@ -373,18 +383,18 @@ def build_report_html() -> str:
   <!-- ==================== PAGE 1: COVER, MILESTONES, STEP 00 & STEP 01.1 ==================== -->
   <div class="cover-banner">
     <div class="cover-left">
-      <div class="cover-badge">Undergraduate Thesis Final Report &bull; Steps 00 &ndash; 10 (Release v1.0)</div>
+      <div class="cover-badge">Undergraduate Thesis Final Report &bull; Steps 00 &ndash; 10 + v2.0 Complete</div>
       <h1 class="cover-title">TrustFed-SDN: Complete Implementation &amp; Empirical Report</h1>
       <p class="cover-subtitle">
         Privacy-Preserving, Verifiable, and Poisoning-Robust Federated Learning for Cross-Tenant Threat Detection in SDN-Enabled Multi-Tenant Cloud Networks
       </p>
       <div class="cover-meta-grid">
         <div><strong>Team:</strong> MD Naimur Rashid, Pritom Kumar Bhowmik, Saurav Chandra Das</div>
-        <div><strong>Release Date:</strong> November 18, 2026</div>
-        <div><strong>Git Tags:</strong> <code>step-00-done</code> &ndash; <code>step-10-done</code>, <code>v1.0</code></div>
+        <div><strong>Release Date:</strong> December 10, 2026</div>
+        <div><strong>Git Tags:</strong> <code>step-00-done</code> &ndash; <code>v1.0</code>, <code>v2.0</code></div>
         <div><strong>GitHub:</strong> <code>github.com/naimurhamim/TrustFed-SDN</code></div>
         <div><strong>Website:</strong> <code>trustfed.naimurrashid.dev</code></div>
-        <div><strong>Quality Gate:</strong> <code>77 / 77 pytest passed</code> (<code>make check</code> OK)</div>
+        <div><strong>Quality Gate:</strong> <code>v1.0 + v2.0 Verified</code> (<code>make check</code>)</div>
       </div>
     </div>
     {logo_html}
@@ -465,9 +475,9 @@ def build_report_html() -> str:
     <div class="milestone-card done" style="grid-column: span 2;">
       <div class="m-left">
         <span class="m-step">Step 10</span>
-        <span class="m-title">Research Monograph Website, QR v4-H, Interactive Visual Studio (Options A/B/C) &amp; Release v1.0</span>
+        <span class="m-title">Research Monograph Website, QR v4-H, Visual Studio, v2.0 Steps 1&ndash;10 &amp; Release Freeze</span>
       </div>
-      <span class="m-status-done">&#10003; Approved (step-10-done / v1.0)</span>
+      <span class="m-status-done">&#10003; Approved (v1.0 + v2.0 Complete)</span>
     </div>
   </div>
 
@@ -1332,7 +1342,91 @@ def build_report_html() -> str:
   </div>
 
   <div class="callout">
-    <strong>Final Thesis Release Status (v1.0 &mdash; Complete):</strong> All 11 planned milestones (<code>Step 00</code> through <code>Step 10</code>) plus the 3-mode Interactive Visual Studio (<code>Options A, B, and Live Ubuntu VM Option C</code>) are implemented, empirically evaluated across <code>InSDN</code>, <code>ASEADOS-SDN-IoT (2026)</code>, <code>CICIDS2017</code>, and our live Ubuntu 22.04 OpenFlow 1.3 SDN testbed, audited in <code>docs/FINAL_AUDIT.md</code>, and verified at <code>77 / 77</code> passing tests.
+    <strong>Baseline v1.0 Summary (Complete):</strong> All 11 baseline milestones (<code>Step 00</code> through <code>Step 10</code>) plus the 3-mode Interactive Visual Studio (<code>Options A, B, and Live Ubuntu VM Option C</code>) were frozen at tag <code>v1.0</code>. Page 10 below presents the complete <code>v2.0</code> post-release security, statistical, and live testbed consolidation.
+  </div>
+
+  <!-- ==================== PAGE 10: v2.0 CONSOLIDATION (STEPS 1-10) & CODE FREEZE ==================== -->
+  <div class="page-break"></div>
+
+  <h2 class="section-title" style="margin-top:4px;">
+    9. v2.0 Consolidation (Steps 1&ndash;10), 10-Seed L-05 Statistics &amp; Defense Freeze
+    <span class="step-pill">Tag: v2.0 (2026-12-10)</span>
+  </h2>
+
+  <p style="font-size:7.6pt; margin-bottom:4px;">
+    Building atop <code>v1.0</code>, the 10-step <code>v2.0</code> roadmap resolved keygen &amp; plaintext screening assumptions (<code>L-01</code>, <code>L-02</code>, <code>S-05</code>), lifted <code>R4</code> via full-cohort <code>DPStandardScaler</code> training (<code>L-03</code>), stressed 6 adaptive attacks &amp; 12 SOTA defenses (<code>S-01..03</code>), added chronological <code>GRU-seq W=16</code> + LOAO zero-day + <code>FedBN-LN</code> (<code>M-01/03/05</code>), hardened live OVS across 60 episodes &amp; 25 <code>tc netem</code> WAN rounds (<code>D-04</code>, <code>T-04/05</code>, <code>S-07/08</code>, <code>L-04</code>), launched the 1-click Hub + offline-QR 4-slot Mobile Defense Arena (<code>Step 8</code>), and finished all <strong>420 Step 9 GPU jobs</strong> (<code>L-05</code>, <code>D-07</code>) before the <code>v2.0</code> freeze.
+  </p>
+
+  <table style="margin:3px 0 5px 0; font-size:7.3pt;">
+    <thead>
+      <tr>
+        <th><code>v2.0</code> Pillar &amp; ID</th>
+        <th>Comparison / Regime</th>
+        <th class="num">Metric / Mean &plusmn; SD</th>
+        <th class="num">Effect / 95% CI</th>
+        <th class="num">Raw <em>p</em> (<code>n=10</code>) / Wins</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="highlight-row">
+        <td><strong><code>L-05</code> Full-Cohort <code>v2.0 R4</code></strong></td>
+        <td>InSDN 20% Scaling: <code>v2.0 R4</code> vs Matched <code>R1</code></td>
+        <td class="num"><strong>98.92 &plusmn; 0.25%</strong> vs 19.95%</td>
+        <td class="num"><strong>+78.98 pts</strong> [+71.79, +84.17]</td>
+        <td class="num"><strong>0.001953</strong> (10/10, <em>d</em>=7.55)</td>
+      </tr>
+      <tr>
+        <td><code>L-05</code> Full-Cohort Clean</td>
+        <td>InSDN Clean: <code>v2.0 R4</code> vs Matched <code>R1</code></td>
+        <td class="num">98.99 &plusmn; 0.22% vs 99.25%</td>
+        <td class="num">-0.27 pts [-0.40, -0.15]</td>
+        <td class="num">0.001953 (100% MRR)</td>
+      </tr>
+      <tr>
+        <td><code>L-05</code> E3 &amp; E6 (<code>v1.0</code> 10-Seed)</td>
+        <td>InSDN / ASEADOS 20% Scaling (<code>n=10</code>)</td>
+        <td class="num">E3: 98.49% / 73.46%</td>
+        <td class="num">+76.38 / +45.71 pts</td>
+        <td class="num">0.001953 (21/30 raw &lt; 0.05)</td>
+      </tr>
+      <tr>
+        <td><code>D-07</code> Poison Sweep (<code>0%&rarr;40%</code>)</td>
+        <td>InSDN Scaling <code>R4</code> vs <code>R1</code> (5 seeds)</td>
+        <td class="num"><code>R4</code> 76.04%&rarr;<strong>74.06%</strong></td>
+        <td class="num"><code>R1</code> crashes 96.26%&rarr;16.78%</td>
+        <td class="num"><strong>100.0% MRR</strong> (10%&ndash;40%)</td>
+      </tr>
+      <tr>
+        <td><code>D-04</code> / <code>T-04</code> / <code>S-07</code> Live VM</td>
+        <td>60 Real Mininet Episodes (<code>18,169</code> flows)</td>
+        <td class="num"><strong>30/30</strong> Attack, <strong>0/30</strong> Benign</td>
+        <td class="num">2,167 ms TTM (1s poll)</td>
+        <td class="num">Spoof Coll. 100%&rarr;0%</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="fig-grid-2" style="gap:6px; margin:4px 0 5px 0;">
+    <div class="fig-box" style="padding:4px;">
+      <img src="{v2_l03_uri}" alt="v2.0 L-03 Privacy-Utility Pareto Curve" style="max-height: 84px;" />
+      <div class="fig-caption">Fig 9a. <code>L-03</code> Privacy-Utility Pareto (<code>R4</code> 97.72%&ndash;98.94%)</div>
+    </div>
+    <div class="fig-box" style="padding:4px;">
+      <img src="{v2_l05_uri}" alt="v2.0 L-05 10-Seed Paired Wilcoxon Forest Plot" style="max-height: 84px;" />
+      <div class="fig-caption">Fig 9b. <code>L-05</code> 10-Seed Forest (21/30 raw <em>p</em>&lt;0.05; <em>p</em><sub>H</sub>=0.0586 floor)</div>
+    </div>
+    <div class="fig-box" style="padding:4px;">
+      <img src="{v2_d07_uri}" alt="v2.0 D-07 E6 Ablation Across 0-40% Poisoning" style="max-height: 84px;" />
+      <div class="fig-caption">Fig 9c. <code>D-07</code> E6 Ablation Across 0%&ndash;40% Poisoning (100% MRR)</div>
+    </div>
+    <div class="fig-box" style="padding:4px;">
+      <img src="{v2_d04_uri}" alt="v2.0 D-04 60-Episode Live VM & OpenFlow Hardening" style="max-height: 84px;" />
+      <div class="fig-caption">Fig 9d. <code>D-04</code> 60 Live Episodes (Wilson 95% CIs) &amp; Hardening</div>
+    </div>
+  </div>
+
+  <div class="callout" style="margin:3px 0 0 0; padding:5px 8px; font-size:7.5pt;">
+    <strong>Transparent Statistics &amp; Scope Notes (<code>DEV-011</code>, <code>D-08</code>):</strong> Across all <code>30</code> <code>n=10</code> tests, <code>21/30</code> achieve raw Wilcoxon <em>p</em> &lt; 0.05 (<code>0.001953</code>, <code>10/10</code> wins); Holm&ndash;Bonferroni over <code>m=30</code> mathematically floors at <code>30 &times; 2<sup>-9</sup> = 0.0586</code> (<code>0/30</code> &lt; 0.05). Packet features remain stateless L3/L4 OpenFlow metadata (<code>D-08</code>; encrypted TLS JA3/JA4 &amp; timing sequences marked for future work). Release <code>v2.0</code> frozen with verified QR <code>v4-H</code> and reproducible Hub + Arena demo.
   </div>
 
 </body>

@@ -1,0 +1,13 @@
+{
+  "updated_utc": "2026-12-10T14:27:24.885637+00:00",
+  "stage": "D07",
+  "completed": 420,
+  "total": 420,
+  "pct": 100.0,
+  "executed_new": 420,
+  "skipped_cached": 0,
+  "wall_elapsed_sec": 4470.87,
+  "eta_sec": 0.0,
+  "last_detail": "d07|insdn|label_flip|pf0.40|R4_Full_Sim_Verifiable|s4",
+  "checkpoint_file": "D:\\StudyFolder\\UFTB\\study backup\\4th year\\Thesis\\TrustFed-SDN\\results\\improve\\step09_checkpoints.jsonl"
+}

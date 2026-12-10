@@ -168,6 +168,7 @@ def run_ablation_single_seed(
     delta: float = 1e-5,
     max_grad_norm: float = 0.5,
     scale_bits: int = 20,
+    poison_fraction_override: float | None = None,
     device: torch.device | None = None,
 ) -> dict[str, Any]:
     """Run one single-seed run of an E6 ablation rung under a clean or poisoned condition."""
@@ -179,7 +180,12 @@ def run_ablation_single_seed(
         raise ValueError(f"Unknown condition: {condition}")
 
     rung_spec = ABLATION_RUNG_SPECS[rung]
-    attack_name, poison_fraction, attack_kwargs = ABLATION_ATTACK_SPECS[condition]
+    attack_name, default_poison_fraction, attack_kwargs = ABLATION_ATTACK_SPECS[condition]
+    poison_fraction = (
+        float(poison_fraction_override)
+        if poison_fraction_override is not None and attack_name != "none"
+        else default_poison_fraction
+    )
 
     sp = bundle["splits"]
     X_train_global = sp["X_train_global_scaled"]

@@ -92,6 +92,7 @@ def run_v2_r4_single(
     lr: float = 0.004,
     server_momentum: float = 0.5,
     delta: float = 1e-5,
+    aggregator_name: str = "secure_robust",
     device: torch.device | None = None,
 ) -> dict[str, Any]:
     """Execute one full-data v2.0 `R4` run with P-02 scaler, L-01 2PC, and L-02 Commit-Reveal."""
@@ -237,14 +238,17 @@ def run_v2_r4_single(
         cl._crypto_agent = agents[t]
         clients.append(cl)
 
-    agg = build_aggregator(
-        "secure_robust",
-        scale_bits=20,
-        seed=int(seed),
-        registry=registry,
-        min_cosine_to_median=float(min_cosine_to_median),
-    )
-    assert isinstance(agg, SecureAggregator)
+    if aggregator_name == "secure_robust":
+        agg = build_aggregator(
+            "secure_robust",
+            scale_bits=20,
+            seed=int(seed),
+            registry=registry,
+            min_cosine_to_median=float(min_cosine_to_median),
+        )
+        assert isinstance(agg, SecureAggregator)
+    else:
+        agg = build_aggregator(aggregator_name)
     server = FLServer(
         global_model=g_model,
         clients=clients,

@@ -10,10 +10,10 @@
 ## Latest Handoff Note
 
 - **Last Updated By:** `@Naimur`
-- **Date:** `2026-11-18`
-- **Active Step:** `Step 10 - Website, QR Code, Documentation, Interactive Visual Studio & Release` (`approved`, tagged `step-10-done` & `v1.0` — Thesis Release Complete)
-- **What Was Just Completed:** Built and verified the **3-Mode Interactive Visual Studio (`make studio` / VS Code `F5`, `demo/`)** featuring **Option A** (all 3 tenant switches `s1, s2, s3` + Core Switch `s0` real PCAP replay, GRU scoring & `priority=300` OVS drop rules + 12-round 4-Pillar FL), **Option B** (custom `.pcap/.csv` upload, 30-feature extraction & real PyTorch autograd FL lab), and **Option C (`Live Ubuntu 22.04 VM`)** with **5-Layer Crash Defense** (`MemoryMax=900M`, `CPUQuota=140%`, `nice -n 10`, `torch threads=1`), one-click **Auto-Setup VM** wizard, and 19-file artifact analyzer; updated `CITATION.cff` (`MD Naimur Rashid` first author), enabled per-push Telegram CI notifications (`scripts/notify_telegram.py --push-event`), regenerated `TrustFed_SDN_Progress_Report_Step00_to_Step10.pdf`, and verified `make check` (`77/77` pytest).
-- **Next Task for Team:** All Steps `00`–`10` + Interactive Visual Studio (`Options A, B, C`) complete and verified (`77/77` pytest). Pull latest `main` (`git pull --tags`) and press `F5` in VS Code or run `.\make.cmd studio`.
+- **Date:** `2026-12-10`
+- **Active Step:** `v2.0 Steps 1–10 Complete & Frozen` (tagged `v1.0` baseline + `v2.0` release — Defense Ready)
+- **What Was Just Completed:** Completed **`v2.0` Step 9** (`420/420` GPU jobs checkpointed for `L-05` 10-seed consolidation + `D-07` `{0%, 10%, 20%, 30%, 40%}` E6 poison sweep + `D-08` scope formalization) and **`v2.0` Step 10** (`CITATION.cff` `2.0.0`, Page 10 `TrustFed_SDN_Progress_Report_Step00_to_Step10.pdf`, `docs/DEFENSE_REHEARSAL_AND_FREEZE.md`, `DEV-011`, `docs/FINAL_AUDIT.md`, `docs/RESULTS_SUMMARY.md`, and companion website `v2.0` sync via `publish_website.py`).
+- **Next Task for Team:** Both `TrustFed-SDN` (`v2.0`) and `trustfed-sdn-site` are complete, audited, and frozen for thesis defense. Run `.\make.cmd check` or double-click `LAUNCH_TRUSTFED_DEMO.bat` for live `/hub` + `/arena` defense rehearsal (`docs/DEFENSE_REHEARSAL_AND_FREEZE.md`).
 
 ---
 
@@ -104,3 +104,17 @@
 - [x] `10.4` Complete `docs/ARCHITECTURE.md`, `docs/REPRODUCE.md`, `CITATION.cff`, `LICENSE`, and `docs/FINAL_AUDIT.md` (`@Naimur`, `2026-11-15`)
 - [x] `10.5` Verify fresh-clone `make reproduce-quick`, tag `v1.0` & `step-10-done`, and get final `approved step 10` (`@Naimur`, `2026-11-15`)
 - [x] `10.6` Build 3-Mode Interactive Visual Studio (`make studio` / `F5`: Option A Multi-Switch PCAP+FL, Option B Custom Dataset/PCAP Autograd Lab, Option C Live Ubuntu 22.04 VM with 5-Layer Crash Defense & Auto-Setup VM) + per-push Telegram bot CI (`77/77` pytest) (`@Naimur` & `@Pritom`, `2026-11-18`)
+
+---
+
+### `v2.0` Post-Release Improvement Roadmap (`Steps 1–10` — Complete)
+- [x] `v2.1` Claim & doc audit (`W-01..05`, `R-03/04`) + `key_numbers.json` sync check (`@Naimur`, `2026-11-30`)
+- [x] `v2.2` Decentralized OS-random tenant keys + Commit-Reveal Public-Coin SecAgg (`L-02`, `S-04`, `P-01`) (`@Naimur`, `2026-11-30`)
+- [x] `v2.3` Two-Server 2PC Matrix Beaver secret-shared screening (`L-01`) + ECDSA P-256 mTLS RPC (`S-05`) (`@Naimur`, `2026-11-30`)
+- [x] `v2.4` `DPStandardScaler`, full-cohort `v2.0 R4` (`98.94%` InSDN), LiRA & DLG privacy audits (`L-03`, `P-02..04`) (`@Naimur`, `2026-11-30`)
+- [x] `v2.5` 12 SOTA defenses (`D-06`), 6 adaptive attacks (`S-01`), `40/50/60%` Sybil boundary (`S-02`) & MAD clustering (`S-03`) (`@Naimur`, `2026-11-30`)
+- [x] `v2.6` Chronological `GRU-seq (W=16)` (`M-01`), Free-Energy OOD zero-day LOAO (`M-03`) & `FedBN-LN` (`M-05`) (`@Naimur`, `2026-12-09`)
+- [x] `v2.7` 60-episode live VM validation (`D-04`), E2E TTM (`T-04`), IP anti-spoof (`S-07`), `/28` flood (`S-08`), 25 WAN `tc netem` rounds (`T-05`) & CORAL calibration (`L-04`) (`@Naimur`, `2026-12-10`)
+- [x] `v2.8` 3-laptop mTLS FL (`DEMO-3L`), offline-QR 4-slot Mobile Defense Arena (`/arena` + `/mobile`), Desktop Control Hub (`/hub`), VM daemon & `publish_website.py` (`@Naimur`, `2026-12-10`)
+- [x] `v2.9` 10-seed `L-05` consolidation (`420` GPU jobs, `trustfed/metrics/statistics.py`, `21/30` raw `p < 0.05`, `p_holm=0.0586`), `D-07` `0%–40%` poison sweep & `D-08` scope (`DEV-011`) (`@Naimur`, `2026-12-10`)
+- [x] `v2.10` Code freeze, `CITATION.cff` `2.0.0`, Progress PDF Page 10, `docs/DEFENSE_REHEARSAL_AND_FREEZE.md`, website `v2.0` sync & annotated tag `v2.0` (`@Naimur`, `2026-12-10`)

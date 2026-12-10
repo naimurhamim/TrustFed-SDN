@@ -2,7 +2,7 @@
 
 **Privacy-Preserving, Byzantine-Robust, and Cryptographically Verifiable Federated Intrusion Detection for Multi-Tenant Software-Defined Networks**
 
-[![Release](https://img.shields.io/badge/release-v1.0.0-E8123C.svg)](https://github.com/naimurhamim/TrustFed-SDN/releases/tag/v1.0)
+[![Release](https://img.shields.io/badge/release-v2.0.0-E8123C.svg)](https://github.com/naimurhamim/TrustFed-SDN/releases/tag/v2.0)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12-38BDF8.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10B981.svg)](LICENSE)
 [![Companion Monograph](https://img.shields.io/badge/Monograph-trustfed.naimurrashid.dev-FF7A1A.svg)](https://trustfed.naimurrashid.dev/)
@@ -33,7 +33,7 @@ All headline numbers below come directly from verified 5-seed runs in [`results/
 3. **48-Bit Packed Verifiable SecAgg (`trustfed/verify/`):** Fixed-point `Q=20` quantization packed into 48-bit words, blinded by X25519 + SHAKE-256 pairwise masks modulo `2^61 - 1`, and authenticated with canonical SHA-256 Merkle commitments + Ed25519 server/client transcript signatures (`1,781 B` proof overhead).
 4. **Closed-Loop Live SDN Mitigation (`testbed/`):** Live Ubuntu 22.04 L1 Linux namespaces (`t1..t3`) and per-tenant Open vSwitch switches (`br_t1..br_t3`) driven by `os-ken==3.0.1` OpenFlow 1.3 controllers with automatic TTL flow-rule expiry (`486.714 ms` end-to-end 7-stage round latency).
 
-> **Cryptographic Scope Note (`v2.0` `L-01` + `L-02` + `S-05`):** In `v2.0` code (`results/improve/L01/summary.json`, `results/improve/S05/mtls_latency.json`), `SecureAggregator(robust_screening=True)` uses **Two-Server 2PC Matrix Beaver secret-shared screening** (`TwoServerSecureScreener` over $\mathbb{Z}_{2^{64}}$ `Share A`/`Share B`) instead of pre-masking plaintext clustering — achieving `100.0%` malicious rejection (`2.71%` FRR, `75.95%` F1) on 5-seed `InSDN` `scaling`/`label_flip` (`2.265×–2.299×` client round-trip ratio vs `1.265×–1.298×` pure `L-02` SecAgg) — combined with decentralized OS-random Commit-Reveal keys (`L-02`) and mutual TLS live RPC (`S-05`, `+267.59 ms`/round across two loopback servers, `--no-tls` optional). *(Note: headline table numbers above still reflect consolidated `v1.0` `results/final/key_numbers.json` baselines pending full `v2.0` Step 9 regeneration.)*
+> **Cryptographic Scope & `v2.0` Step 9 Consolidation Note (`L-01`, `L-02`, `L-03`, `L-05`, `D-07`, `S-05`):** In `v2.0` code (`results/improve/L01/summary.json`, `results/improve/S05/mtls_latency.json`), `SecureAggregator(robust_screening=True)` uses **Two-Server 2PC Matrix Beaver secret-shared screening** (`TwoServerSecureScreener` over $\mathbb{Z}_{2^{64}}$ `Share A`/`Share B`) instead of pre-masking plaintext clustering — achieving `100.0%` malicious rejection (`2.71%` FRR, `75.95%` F1) on 5-seed `InSDN` `scaling`/`label_flip` (`2.265×–2.299×` client round-trip ratio vs `1.265×–1.298×` pure `L-02` SecAgg) — combined with decentralized OS-random Commit-Reveal keys (`L-02`) and mutual TLS live RPC (`S-05`, `+267.59 ms`/round across two loopback servers, `--no-tls` optional). Furthermore, `results/final/key_numbers.json` preserves all `v1.0` top-level keys above while adding `key_numbers["v2_release"]` from Step 9 (`420` GPU jobs checkpointed; `n=10` `v2.0` Full-Cohort `InSDN` `R4` **`98.92 ± 0.25%`** vs Matched `R1` **`19.95%`** under `20%` scaling, `+78.98 pts`, `10/10` wins, raw `p = 0.001953`; `21/30` tests reach raw `p < 0.05` while Holm–Bonferroni across `m=30` mathematically floors at `p_holm = 0.0586`; `D-07` `0%–40%` sweep holds `100.0%` MRR).
 
 ---
 
@@ -45,7 +45,7 @@ git clone https://github.com/naimurhamim/TrustFed-SDN.git
 cd TrustFed-SDN
 py -3.12 -m venv .venv
 .\make.cmd install          # Editable install + pytest, ruff, black
-.\make.cmd check            # Lint + full pytest suite (121 tests) + import check
+.\make.cmd check            # Lint + full pytest suite + import check
 .\make.cmd reproduce-quick  # Fast Step 09 regeneration + verification
 .\make.cmd qr               # Generate & decode-verify SVG/PNG/PDF QR assets
 .\make.cmd site-preview     # Browse the 10-chapter Research Monograph at :8080
@@ -86,7 +86,7 @@ TrustFed-SDN/
 ├── results/           # Summarized JSON/CSV outputs (incl. results/final/key_numbers.json)
 ├── figures/ & tables/ # 8 publication-grade PNG/PDF plots, QR bundle (figures/qr/) & LaTeX tables
 ├── LICENSE            # MIT License
-└── CITATION.cff       # Machine-readable academic citation metadata (v1.0.0)
+└── CITATION.cff       # Machine-readable academic citation metadata (v2.0.0)
 ```
 
 ---
@@ -96,7 +96,8 @@ TrustFed-SDN/
 - **System Design & Threat Model:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - **Step-by-Step Reproducibility Guide:** [`docs/REPRODUCE.md`](docs/REPRODUCE.md)
 - **Final Release & Consistency Audit:** [`docs/FINAL_AUDIT.md`](docs/FINAL_AUDIT.md)
-- **Documented Deviations Log (`DEV-001`–`DEV-010`):** [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md)
+- **Documented Deviations Log (`DEV-001`–`DEV-011`):** [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md)
+- **Defense Rehearsal & Code Freeze Runbook (`v2.0`):** [`docs/DEFENSE_REHEARSAL_AND_FREEZE.md`](docs/DEFENSE_REHEARSAL_AND_FREEZE.md)
 - **Live Interactive Monograph:** [`https://trustfed.naimurrashid.dev/`](https://trustfed.naimurrashid.dev/) (companion repo `07_Website/trustfed-sdn-site/`)
 
 ---
@@ -110,9 +111,9 @@ Released under the [MIT License](LICENSE). If you build upon this codebase, eval
   title        = {TrustFed-SDN: Privacy-Preserving and Verifiable Federated Learning for Multi-Tenant SDN Security},
   author       = {Rashid, MD Naimur and Bhowmik, Pritom Kumar and Das, Saurav Chandra},
   year         = {2026},
-  month        = nov,
+  month        = dec,
   institution  = {Department of IoT and Robotics Engineering, University of Frontier Technology, Bangladesh},
-  version      = {v1.0.0},
+  version      = {v2.0.0},
   url          = {https://github.com/naimurhamim/TrustFed-SDN},
   note         = {Companion Monograph: https://trustfed.naimurrashid.dev/}
 }

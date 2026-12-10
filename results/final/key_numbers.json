@@ -78,5 +78,29 @@
     "vm_false_block_pct": 0.0,
     "calibrated_live_fbr_pct": 2.7,
     "source": "results/08_live/summary.json"
+  },
+  "v2_release": {
+    "release_version": "v2.0.0",
+    "generated_at_utc": "2026-12-10T14:29:51.786202+00:00",
+    "r4_v2_insdn_clean_f1_5seed_pct": 98.94,
+    "r4_v2_insdn_clean_f1_10seed_pct": 98.99,
+    "r4_v2_insdn_scaling20_f1_10seed_pct": 98.92,
+    "r4_v2_insdn_scaling20_mrr_10seed_pct": 100.0,
+    "r4_v2_aseados_clean_f1_5seed_pct": 85.28,
+    "l05_n10_total_tests": 30,
+    "l05_n10_raw_p05_significant": 21,
+    "l05_n10_holm_significant": 0,
+    "l05_min_raw_p_value": 0.001953,
+    "l05_min_holm_p_value": 0.058594,
+    "d07_insdn_r4_pf40_scaling_f1_pct": 74.06,
+    "d07_insdn_r4_pf40_mrr_pct": 100.0,
+    "d07_aseados_r4_pf40_scaling_f1_pct": 65.32,
+    "d04_live_episodes_total": 60,
+    "d04_live_flows_total": 18169,
+    "d04_attack_block": "30/30",
+    "d04_benign_block": "0/30",
+    "t04_e2e_ttm_1s_ms": 2167.28,
+    "t05_wan_rounds": 25,
+    "t05_wan_abort_rate": 0.0
   }
 }

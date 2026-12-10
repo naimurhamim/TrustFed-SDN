@@ -85,6 +85,8 @@ V2_FIGURES: tuple[tuple[str, str], ...] = (
     ("results/improve/T04/fig_t04_e2e_ttm", "fig_v2_t04_e2e_ttm"),
     ("results/improve/T05/fig_t05_wan_netem_latency", "fig_v2_t05_wan_netem_latency"),
     ("results/improve/L04/fig_l04_live_roc_and_gap", "fig_v2_l04_live_roc_and_gap"),
+    ("results/improve/L05/fig_l05_n10_significance", "fig_v2_l05_n10_significance"),
+    ("results/improve/D07/fig_d07_ablation_vs_poison", "fig_v2_d07_ablation_vs_poison"),
 )
 
 

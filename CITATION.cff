@@ -16,8 +16,8 @@ authors:
 repository-code: "https://github.com/naimurhamim/TrustFed-SDN"
 url: "https://trustfed.naimurrashid.dev/"
 license: MIT
-version: "1.0.0"
-date-released: "2026-11-15"
+version: "2.0.0"
+date-released: "2026-12-10"
 keywords:
   - federated-learning
   - software-defined-networking

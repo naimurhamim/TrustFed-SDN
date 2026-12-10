@@ -1,6 +1,6 @@
 # TrustFed-SDN System Architecture
 
-> Comprehensive technical specification of the 4-pillar privacy-preserving, Byzantine-robust, cryptographically verifiable federated SDN intrusion detection system (`v1.0.0`).
+> Comprehensive technical specification of the 4-pillar privacy-preserving, Byzantine-robust, cryptographically verifiable federated SDN intrusion detection system (`v1.0.0` baseline + `v2.0.0` upgrades).
 
 ---
 
@@ -46,3 +46,11 @@ Per synchronized training and enforcement round (measured mean total **`486.714 
 ## 4. Testbed Topology Note (`L1` Namespace Isolation)
 
 The physical VMware validation environment runs on **Ubuntu 22.04** using **L1 Linux network namespaces** (`t1`, `t2`, `t3` across `10.10.1.0/24`–`10.10.3.0/24`) attached to independent Open vSwitch bridges (`br_t1`, `br_t2`, `br_t3`) managed by OS-Ken OpenFlow 1.3 controllers (`DEV-004`). Baseline tenant connectivity tests confirm `0.0%` intra-tenant packet loss (`18/18` probes) and `100.0%` (`6/6` probes) cross-tenant boundary isolation with `0.009 ms` OpenFlow learning latency overhead (`0.071 -> 0.080 ms` ping RTT, `67.3 MB` controller RSS).
+
+---
+
+## 5. Telemetry Scope Boundary & Encrypted/Application-Layer Future Work (`D-08`)
+
+- **Current Operational Scope (`L3/L4` Stateless Header & Flow Statistics):** Both offline (`InSDN`, `ASEADOS-SDN-IoT`, `CICIDS2017`) and live Ubuntu OpenFlow 1.3 pipelines extract stateless bidirectional L3/L4 flow-header metadata (byte/packet counts, inter-arrival timing aggregates, SYN/FIN/RST/ACK flag rates, and per-flow duration — `19` features on InSDN, `18` portless OpenFlow-aligned features in `L-04`). TrustFed-SDN does **not** decrypt TLS payloads, inspect HTTP URIs/SQL bodies, or perform Deep Packet Inspection (DPI).
+- **Empirical Consequence Verified in `L-04` (`DEV-010`):** Portless L3/L4 features detect **`83.89%`** of volumetric `DoS+DDoS` live flows (`3,246` flows) and **`15/18` (`83.33%`)** attack episodes with `0/18` benign episode blocks, whereas encrypted/application-layer low-volume attacks that mimic normal connection statistics (such as portless SSH `brute_force`, `1.76%` flow ADR, and slow `web_attack`, `43.27%`) sit near the header-only Bayes ceiling (`random forest oracle ~3.5%` on SSH `brute_force`).
+- **Privacy Justification & Future Work Roadmap:** Omitting raw payload inspection preserves enterprise tenant confidentiality under GDPR/data-minimization principles. Extending visibility to encrypted application threats without payload decryption is earmarked for post-`v2.0` work via **privacy-preserving TLS ClientHello fingerprinting (`JA3` / `JA4`)**, **`ALPN`/SNI entropy descriptors**, and **sub-flow packet-size & inter-arrival sequence transformers** fed directly into our existing `GRU-seq (W=16)` and Free-Energy OOD pipeline (`M-01`, `M-03`).

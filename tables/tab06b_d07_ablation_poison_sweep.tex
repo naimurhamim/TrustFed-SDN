@@ -1,0 +1,21 @@
+% Generated automatically by scripts/verify_step09_v2_consolidation.py (D-07)
+\begin{table*}[t]
+\centering
+\caption{D-07: E6 Cumulative Ablation under 0\%--40\% Scaling Attack (5 Seeds, Mean $\pm$ SD Macro-F1 \% and R4 Malicious Rejection Rate).}
+\label{tab:d07_poison_sweep}
+\begin{tabular}{llrrrrr}
+\toprule
+Dataset & Rung & 0\% (Clean) & 10\% & 20\% & 30\% & 40\% \\
+\midrule
+InSDN & R1 Plain FedAvg & 96.26 $\pm$ 1.42 & 52.05 $\pm$ 23.58 & 21.73 $\pm$ 8.70 & 16.58 $\pm$ 1.70 & 16.78 $\pm$ 1.90 \\
+InSDN & R2 + Adaptive DP & 76.04 $\pm$ 0.22 & 60.50 $\pm$ 22.49 & 30.33 $\pm$ 14.10 & 22.81 $\pm$ 2.52 & 21.63 $\pm$ 0.92 \\
+InSDN & R3 + Robust Filter & 75.80 $\pm$ 0.16 & 76.03 $\pm$ 0.21 & 75.97 $\pm$ 0.29 & 75.31 $\pm$ 0.90 & 73.95 $\pm$ 3.02 \\
+InSDN & R4 Full TrustFed-SDN & 76.04 $\pm$ 0.22 & 75.62 $\pm$ 0.70 & 75.97 $\pm$ 0.29 & 74.26 $\pm$ 2.93 & 74.06 $\pm$ 2.88 \\
+\midrule
+ASEADOS-SDN-IoT & R1 Plain FedAvg & 71.42 $\pm$ 3.41 & 41.43 $\pm$ 6.82 & 29.38 $\pm$ 2.74 & 29.38 $\pm$ 2.73 & 28.92 $\pm$ 2.72 \\
+ASEADOS-SDN-IoT & R2 + Adaptive DP & 61.55 $\pm$ 0.25 & 32.87 $\pm$ 2.04 & 28.30 $\pm$ 3.48 & 29.63 $\pm$ 2.96 & 28.55 $\pm$ 3.25 \\
+ASEADOS-SDN-IoT & R3 + Robust Filter & 62.83 $\pm$ 1.22 & 61.42 $\pm$ 1.36 & 64.71 $\pm$ 2.60 & 64.04 $\pm$ 2.47 & 63.91 $\pm$ 2.52 \\
+ASEADOS-SDN-IoT & R4 Full TrustFed-SDN & 61.55 $\pm$ 0.25 & 60.93 $\pm$ 0.80 & 64.71 $\pm$ 2.60 & 63.99 $\pm$ 2.47 & 65.32 $\pm$ 3.12 \\
+\bottomrule
+\end{tabular}
+\end{table*}

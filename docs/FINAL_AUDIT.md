@@ -60,3 +60,13 @@ All checks executed on release commit candidate:
 - `.\make.cmd reproduce-quick` — exit `0` (regenerated summary/plots/tables cleanly)
 - `.\make.cmd check` — exit `0` (full `pytest` suite including `test_step10_qr_docs_site_and_release` + package import smoke check)
 - `49` website DOM IDs (including `#miniRobotWidget` companion) and `35` local asset links verified zero broken references in `../07_Website/trustfed-sdn-site/` (duplicate `site/` removed from `TrustFed-SDN`).
+
+---
+
+## 6. `v2.0` Step 9 & Step 10 Release Freeze Audit (`2026-12-10`)
+
+- **Machine-Readable KPI Freeze (`results/final/key_numbers.json`):** All existing `v1.0` top-level keys remain untouched for backward compatibility, while `key_numbers.json["v2_release"]` freezes every Step 1–9 post-release metric (`L-01`, `L-02`, `L-03`, `L-04`, `L-05`, `D-04`, `D-07`, `M-01`, `M-03`, `M-05`, `S-01..S-08`, `T-04`, `T-05`) verbatim from `results/improve/`.
+- **Statistical Consolidation (`L-05`) & `0%–40%` Poisoning Sweep (`D-07`):** Verified all `420/420` GPU jobs checkpointed cleanly in `results/improve/step09_checkpoints.jsonl` (excluded from git via `.gitignore`); `results/final/statistical_tests.csv` contains all `63` rows (`33` preregistered `n=5` + `30` extended `n=10`); both `21/30` raw `p < 0.05` (`min p = 0.001953`) and the exact Holm mathematical floor (`min p_holm = 0.0586` across `m=30` tests) are reported transparently in `DEV-011`.
+- **Encrypted/App-Layer Scope (`D-08`):** Explicitly bounded to stateless L3/L4 OpenFlow metadata in `docs/ARCHITECTURE.md` (§5) and companion website Ch. 08.
+- **Metadata & Website Sync (`49` DOM IDs):** `CITATION.cff` bumped to `2.0.0` (`2026-12-10`), Progress PDF updated to include `v2.0` Page 10, `docs/DEFENSE_REHEARSAL_AND_FREEZE.md` finalized, and `../07_Website/trustfed-sdn-site/` synced via `scripts/publish_website.py` with `v2.0` `L05` and `D07` figures (`49` DOM IDs + byte-identical `key_numbers.json` verified).
+- **Hygiene Check:** `data/`, `.venv*`, `testbed/certs/`, `*.jsonl`, `*.log`, and temporary smoke-status JSON files excluded from `git ls-files`.
